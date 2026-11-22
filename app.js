@@ -1093,15 +1093,52 @@ function settingsSheet() {
   sheet('<h2>الإعدادات</h2><div class="menu">' +
     '<button id="s1"><span class="i">＋</span><div>إضافة بوتيك أو معرض<small>يظهر في التقارير وعند النقل</small></div></button>' +
     '<button id="s2"><span class="i">⌘</span><div>تغيير الرقم السري<small>لحسابك أنت فقط</small></div></button>' +
+    '<button id="s4"><span class="i">◐</span><div>ألوان القطع<small>تحديد لون القطع التي لونها غير مؤكد</small></div></button>' +
     '<button id="s3"><span class="i">⌫</span><div>مسح ذاكرة الصور<small>إن ظهرت صورة قديمة بعد تغييرها</small></div></button></div>' +
     '<div class="stale" style="margin-top:14px">المستخدم: ' + esc(S.name || '') + ' · النسخة 27</div>', function (el, close) {
     $('#s1', el).onclick = function () { close(); addBoutiqueSheet(); };
     $('#s2', el).onclick = function () { close(); pinSheet(); };
+    $('#s4', el).onclick = function () { close(); colorFixSheet(); };
     $('#s3', el).onclick = function () {
       S.photos = {};
       idbOpen().then(function (d) { try { if (d) d.transaction('ph', 'readwrite').objectStore('ph').clear(); } catch (e) {} });
       close(); toast('تم مسح ذاكرة الصور'); renderBody();
     };
+  });
+}
+/* النسخة 28: «ألوان القطع». القطع التي لونها واضح من وصفها يعتمدها بلال بضغطة، والباقي يُختار لونه قطعةً قطعة. */
+function colorFixSheet() {
+  api('colorFill', {dry: true}).then(function (r) {
+    if (!r || !r.ok) return toast((r && r.msg) || 'تعذّر تحميل الألوان', true);
+    var A = r.ask || [], pick = {}, groups = {}, order = [];
+    A.forEach(function (x) { var k = x.l + ' · ' + (modelInfo(x.m).n || x.m); if (!groups[k]) { groups[k] = []; order.push(k); } groups[k].push(x); });
+    var chip = function (code, c) { return '<button class="chip" type="button" data-fc="' + esc(code) + '" data-c="' + esc(c) + '">' + esc(c) + '</button>'; };
+    sheet('<h2>ألوان القطع</h2>' +
+      (r.sure ? '<div class="card"><div class="kv"><span>قطع لونها واضح من وصفها ويطابق جدول الألوان</span><b>' + r.sure + '</b></div>' +
+        (S.user === 'belal' ? '<button class="act pri" style="width:100%;margin-top:8px" id="fa">اعتماد ألوانها</button>' : '<div class="stale">يعتمدها بلال من حسابه</div>') + '</div>' : '') +
+      (A.length ? '<div class="stale" style="margin:6px 0 10px;text-align:start">هذه القطع لونها غير مؤكد (الوصف لا يطابق جدول الألوان القديم). اضغطي لون كل قطعة كما هي فعلاً، ثم «حفظ».</div>' +
+        order.map(function (g) {
+          var gs = groups[g];
+          return '<div class="card"><h3>' + esc(g) + '</h3>' + (gs[0].table ? '<div class="stale" style="text-align:start">الجدول القديم: ' + esc(gs[0].table) + '</div>' : '') +
+            gs.map(function (x) {
+              return '<div style="padding:8px 0;border-top:1px solid var(--line)"><div class="n" style="direction:ltr;text-align:right;font-weight:700">' + esc(x.code) + '</div><div class="m" style="font-size:13px;color:var(--mute)">' + esc(x.d) + (x.hint ? ' · حسب الوصف: ' + esc(x.hint) : '') + '</div>' +
+                '<div class="cats" style="margin-top:6px">' + x.opts.map(function (c) { return chip(x.code, c); }).join('') + '<button class="chip" type="button" data-fo="' + esc(x.code) + '">لون آخر…</button></div></div>';
+            }).join('') + '</div>';
+        }).join('') + '<button class="act pri" style="width:100%" id="fs">حفظ الألوان المختارة</button>' : '<div class="empty">كل القطع لها لون ✓</div>'), function (el, close) {
+      function mark(code, c) { pick[code] = c; $$('[data-fc="' + code + '"]', el).forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-c') === c); }); }
+      $$('[data-fc]', el).forEach(function (b) { b.onclick = function () { mark(b.getAttribute('data-fc'), b.getAttribute('data-c')); }; });
+      $$('[data-fo]', el).forEach(function (b) { b.onclick = function () {
+        var code = b.getAttribute('data-fo'), t = prompt('اكتب لون القطعة ' + code); if (!t) return;
+        var c = normColor_(t, allColors()); if (!$('[data-fc="' + code + '"][data-c="' + c + '"]', el)) b.insertAdjacentHTML('beforebegin', chip(code, c));
+        $$('[data-fc="' + code + '"]', el).forEach(function (x) { x.onclick = function () { mark(code, x.getAttribute('data-c')); }; }); mark(code, c);
+      }; });
+      if ($('#fa', el)) $('#fa', el).onclick = function () { close(); api('colorFill', {apply: true}).then(after).then(function (ok) { if (ok) colorFixSheet(); }); };
+      if ($('#fs', el)) $('#fs', el).onclick = function () {
+        var items = Object.keys(pick).map(function (code) { return {code: code, c: pick[code]}; });
+        if (!items.length) return toast('اختاري لون قطعة واحدة على الأقل', true);
+        close(); api('setColor', {items: items}).then(after);
+      };
+    });
   });
 }
 function addBoutiqueSheet() {
