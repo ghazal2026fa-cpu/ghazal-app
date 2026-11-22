@@ -662,6 +662,7 @@ function openItem(code) {
   var it = byCode(code); if (!it) return;
   var k = stKey(it);
   var rows = '<div class="kv"><span>الكود</span><b style="direction:ltr">' + esc(it.c) + '</b></div>' +
+    '<div class="kv"><span>اللون</span><b>' + esc(it.cl || 'غير محدد') + '</b></div>' +
     '<div class="kv"><span>الحالة</span><b>' + esc(it.st) + (it.loc ? ' · ' + esc(it.loc) : '') + '</b></div>' +
     '<div class="kv"><span>سعر البيع المعتمد</span><b>' + fmt(it.sp) + '</b></div>' +
     '<div class="kv"><span>التكلفة الكلية</span><b>' + fmt(it.tc) + '</b></div>';
@@ -834,6 +835,46 @@ function openAdd() {
     $('#x4', el).onclick = function () { close(); withdrawSheet(); };
   });
 }
+/* ===== النسخة 28: اللون واحد معتمد لكل قطعة (نفس دوال التوحيد في الخادم) ===== */
+var NO_COLOR = 'غير محدد';
+var BASE_COLORS = ['أسود', 'أبيض', 'أحمر', 'أزرق', 'أخضر', 'أصفر', 'ذهبي', 'فضي', 'بيج', 'وردي', 'بنفسجي', 'كحلي', 'رمادي', 'بني', 'مشمشي', 'عنابي', 'زيتي', 'سماوي', 'كريمي', 'برتقالي', 'فوشي', 'كاميل', 'خردلي'];
+var FEM_COLORS_ = {'حمراء': 'احمر', 'خضراء': 'اخضر', 'سوداء': 'اسود', 'زرقاء': 'ازرق', 'بيضاء': 'ابيض', 'صفراء': 'اصفر'};
+function colorKey_(s){
+  var k = String(s == null ? '' : s).trim().replace(/\s+/g, ' ').replace(/[أإآ]/g, 'ا').replace(/ة(?=\s|$)/g, 'ه').replace(/ى(?=\s|$)/g, 'ي');
+  return k.split(' ').map(function(w){ return FEM_COLORS_[w.replace(/[أإآ]/g, 'ا')] || w; }).join(' ');
+}
+/* يرجع الكتابة المعتمدة: ما سبق استعماله في العمود، ثم القائمة الأساسية، ثم ما كُتب بعد تنظيفه */
+function normColor_(s, known){
+  var t = String(s == null ? '' : s).trim().replace(/\s+/g, ' ').replace(/^لون\s+/, ''); if (!t || colorKey_(t) === colorKey_(NO_COLOR)) return '';
+  var k = colorKey_(t), list = BASE_COLORS.concat(known || []);
+  for (var i = 0; i < list.length; i++) if (list[i] && colorKey_(list[i]) === k) return list[i];
+  /* لون مركّب جديد: كل كلمة لونٍ أساسي تُكتب بالكتابة المعتمدة (زرقاء غامق ← أزرق غامق) */
+  return t.split(' ').map(function(w){ var wk = colorKey_(w); for (var j = 0; j < BASE_COLORS.length; j++) if (colorKey_(BASE_COLORS[j]) === wk) return BASE_COLORS[j]; return w; }).join(' ');
+}
+function allColors() { var o = BASE_COLORS.slice(); ((S.inv && S.inv.items) || []).forEach(function (i) { var c = normColor_(i.cl, o); if (c && o.indexOf(c) < 0) o.push(c); }); return o; }
+function colorsInput() {
+  return '<div class="f"><label>الألوان والعدد</label><div class="stale" style="margin:0 0 6px;text-align:start">اضغط لوناً لإضافته، أو اكتب لوناً جديداً. اللون الذي تكتبه هنا هو المعتمد للقطعة في كل مكان.</div>' +
+    '<div class="cats" id="cpk">' + allColors().map(function (c) { return '<button class="chip" type="button" data-pc="' + esc(c) + '">' + esc(c) + '</button>'; }).join('') + '</div>' +
+    '<div id="cl" style="margin-top:8px"></div><button class="chip" type="button" id="ca">＋ لون جديد</button><div class="sum" id="ct" style="margin-top:8px"></div></div>';
+}
+function readColorsInput(el) {
+  var o = [], K = allColors();
+  $$('#cl .cr', el).forEach(function (r) { var c = normColor_($('.cn', r).value, K), n = Math.floor(Number($('.cv', r).value)); if (c && n > 0) { var e = o.filter(function (x) { return x.c === c; })[0]; if (e) e.n += n; else o.push({c: c, n: n}); } });
+  return o;
+}
+function bindColorsInput(el) {
+  function upd() { var o = readColorsInput(el), t = o.reduce(function (s, x) { return s + x.n; }, 0); $('#ct', el).innerHTML = t ? 'المجموع <b>' + t + '</b> قطعة: ' + o.map(function (x) { return esc(x.c) + ' ' + x.n; }).join(' · ') : 'لم تُحدَّد ألوان بعد'; }
+  function bind() { $$('#cl .cr input', el).forEach(function (i) { i.oninput = upd; }); $$('#cl .cr button', el).forEach(function (b) { b.onclick = function () { b.parentNode.remove(); upd(); }; }); upd(); }
+  $$('[data-pc]', el).forEach(function (b) { b.onclick = function () {
+    var c = b.getAttribute('data-pc'), ex = null;
+    $$('#cl .cr', el).forEach(function (r) { if (normColor_($('.cn', r).value, allColors()) === c) ex = r; });
+    if (ex) $('.cv', ex).value = (Number($('.cv', ex).value) || 0) + 1; else $('#cl', el).insertAdjacentHTML('beforeend', colRow(c, 1));
+    bind();
+  }; });
+  $('#ca', el).onclick = function () { $('#cl', el).insertAdjacentHTML('beforeend', colRow('', 1)); bind(); var ins = $$('#cl .cn', el); ins[ins.length - 1].focus(); };
+  bind();
+}
+function maxOf(cls) { return cls.reduce(function (m, x) { return Math.max(m, x.n); }, 0); }
 function numField(id, label, ph) { return '<div class="f"><label>' + label + '</label><input id="' + id + '" type="number" inputmode="decimal" step="0.001" placeholder="' + (ph || '') + '"></div>'; }
 function addPieceSheet() {
   var ships = ((S.meta && S.meta.shipments) || []).slice().reverse();
@@ -841,17 +882,19 @@ function addPieceSheet() {
   var data = null;
   sheet('<h2>قطعة جديدة</h2><button class="photo-btn" id="ph"><div><span>📷</span>اضغط للتصوير</div></button>' +
     '<div class="f" style="margin-top:12px"><label>الشحنة</label><select id="sh">' + ships.map(function (s) { return '<option>' + esc(s) + '</option>'; }).join('') + '</select></div>' +
-    '<div class="f"><label>الوصف (الموديل واللون)</label><input id="ds" placeholder="مثال: DS984 - أزرق - تطريز زهور"></div>' +
+    '<div class="f"><label>اسم القطعة (بدون اللون)</label><input id="ds" placeholder="مثال: DS984 تطريز زهور"></div>' +
     '<div class="f2">' + numField('by', 'سعر الشراء (ر.ع)') + numField('sp', 'سعر البيع (ر.ع)') + '</div>' +
-    '<div class="f"><label>العدد (نفس القطعة)</label><input id="qt" type="number" inputmode="numeric" value="1" min="1" max="60"></div>' +
+    colorsInput() +
     '<button class="act pri" style="width:100%" id="ok">إضافة للمخزون</button>', function (el, close) {
+    bindColorsInput(el);
     $('#ph', el).onclick = function () { pickPhoto().then(function (d) { if (d) { data = d; $('#ph', el).innerHTML = '<img src="' + d + '">'; } }); };
     $('#ok', el).onclick = function () {
-      var o = {ship: $('#sh', el).value, desc: $('#ds', el).value.trim(), buy: Number($('#by', el).value), sale: Number($('#sp', el).value), qty: Number($('#qt', el).value) || 1, photo: data};
-      if (!o.desc) return toast('اكتب الوصف', true);
+      var cls = readColorsInput(el), o = {ship: $('#sh', el).value, desc: $('#ds', el).value.trim(), buy: Number($('#by', el).value), sale: Number($('#sp', el).value), qty: cls.reduce(function (s, x) { return s + x.n; }, 0), colors: cls, photo: data};
+      if (!o.desc) return toast('اكتب اسم القطعة', true);
+      if (!(o.qty >= 1 && o.qty <= 60)) return toast('حدّد اللون وعدد القطع (1 إلى 60)', true);
       if (!(o.buy > 0) || !(o.sale > 0)) return toast('اكتب سعر الشراء والبيع', true);
       close();
-      buyCheck(o.qty, o.buy, function (over) { if (over) o.over = true; api('addPiece', o).then(after); });
+      buyCheck(o.qty, o.buy, function (over) { if (over) o.over = true; api('addPiece', o).then(after); }, maxOf(cls));
     };
   });
 }
@@ -895,8 +938,8 @@ function pickPieces(o) {
     (o.withPrice ? '<div class="f"><label>خصم على القطع المحددة (اختياري)</label><div style="display:flex;gap:8px"><select id="bk" style="width:112px"><option value="pct">نسبة %</option><option value="amt">مبلغ ر.ع</option></select><input id="bv" type="number" inputmode="decimal" step="0.001" placeholder="مثال: 10" style="flex:1;min-width:0"><button class="chip" id="bd" type="button">تطبيق</button></div></div>' : '') +
     '<div id="pl">' +
     o.items.map(function (i) {
-      return '<label class="row-ck pk" data-c="' + esc(i.c) + '" data-sp="' + i.sp + '" data-s="' + esc((i.c + ' ' + i.d).toLowerCase()) + '"><input type="checkbox"' + (o.all ? ' checked' : '') + '>' +
-        '<span style="flex:1;font-size:14px;line-height:1.35">' + esc(i.d) + '<br><small style="color:var(--mute);direction:ltr;display:inline-block">' + esc(i.c) + '</small></span>' +
+      return '<label class="row-ck pk" data-c="' + esc(i.c) + '" data-sp="' + i.sp + '" data-s="' + esc((i.c + ' ' + i.d + ' ' + (i.cl || '') + ' ' + (modelInfo(i.m).n || '')).toLowerCase()) + '"><input type="checkbox"' + (o.all ? ' checked' : '') + '>' +
+        '<span style="flex:1;font-size:14px;line-height:1.35"><b class="clr">' + esc(i.cl || 'بلا لون') + '</b> ' + esc((i.m && modelInfo(i.m).n) || i.d) + '<br><small style="color:var(--mute);direction:ltr;display:inline-block">' + esc(i.c) + '</small></span>' +
         (o.withPrice ? '<input class="pp" type="number" inputmode="decimal" step="0.001" value="' + i.sp + '" style="width:86px;padding:8px;border-radius:10px;border:1.5px solid var(--line);text-align:center">' : '<b>' + fmt(i.sp) + '</b>') + '</label>';
     }).join('') + '</div><button class="act pri" style="width:100%;margin-top:12px" id="ok">' + esc(o.label) + '</button>', function (el, close) {
     function sum() {
@@ -1183,9 +1226,10 @@ function cancelShipSheet(x) {
   });
 }
 function shipPiecesSheet(x) {
-  sheet('<h2>قطع للشحنة ' + esc(x.id) + '</h2><div class="f"><label>الوصف (الموديل - اللون - التفاصيل)</label><input id="ds"></div><div class="f"><label>العدد (1 إلى 60)</label><input id="q" type="number" inputmode="numeric"></div>' + '<div class="f"><label>سعر الشراء للقطعة</label><div style="display:flex;gap:8px"><input id="b" type="number" inputmode="decimal" step="0.001" style="flex:1"><select id="bc" style="width:110px"><option value="omr">ر.ع</option><option value="cny">يوان</option></select></div></div>' +
+  sheet('<h2>قطع للشحنة ' + esc(x.id) + '</h2><div class="f"><label>اسم القطعة (بدون اللون)</label><input id="ds"></div>' + colorsInput() + '<div class="f"><label>سعر الشراء للقطعة</label><div style="display:flex;gap:8px"><input id="b" type="number" inputmode="decimal" step="0.001" style="flex:1"><select id="bc" style="width:110px"><option value="omr">ر.ع</option><option value="cny">يوان</option></select></div></div>' +
     '<div class="f" id="rw" style="display:none"><label>سعر الصرف: كم يوان لكل 1 ر.ع (حسب تحويلك للصراري)</label><input id="rt" type="number" inputmode="decimal" step="0.0001" value="' + (ls('gz_cny') || '') + '"><div class="stale" id="cv" style="margin-top:6px"></div></div>' + numField('s', 'سعر البيع المعتمد (ر.ع)') +
     '<label style="display:flex;gap:8px;align-items:center;margin:10px 0"><input type="checkbox" id="pd" checked> دفعتُ ثمن هذه القطع من نقد المشروع (يُخصم من الصندوق الآن)</label><button class="act pri" style="width:100%" id="ok">إضافة</button><div class="stale" style="margin-top:12px">تُنشأ الأكواد تلقائياً، وبعدها صوّر كل قطعة من المخزون.</div>', function (el, close) {
+    bindColorsInput(el);
     function conv() {
       var cny = $('#bc', el).value === 'cny'; $('#rw', el).style.display = cny ? '' : 'none';
       var y = Number($('#b', el).value), r = Number($('#rt', el).value);
@@ -1193,15 +1237,15 @@ function shipPiecesSheet(x) {
     }
     ['#bc', '#b', '#rt'].forEach(function (k) { $(k, el).oninput = conv; $(k, el).onchange = conv; });
     $('#ok', el).onclick = function () {
-      var ds = $('#ds', el).value.trim(), q = Math.floor(Number($('#q', el).value)), b = Number($('#b', el).value), sp = Number($('#s', el).value);
+      var cls = readColorsInput(el), ds = $('#ds', el).value.trim(), q = cls.reduce(function (s, x) { return s + x.n; }, 0), b = Number($('#b', el).value), sp = Number($('#s', el).value);
       if ($('#bc', el).value === 'cny') { var rt = Number($('#rt', el).value); if (!(rt > 0)) return toast('اكتب سعر الصرف', true); ls('gz_cny', String(rt)); b = Math.round(b / rt * 1000) / 1000; }
-      if (!ds) return toast('اكتب الوصف', true); if (!(q >= 1 && q <= 60)) return toast('العدد من 1 إلى 60', true); if (!(b > 0) || !(sp > 0)) return toast('اكتب سعر الشراء وسعر البيع', true);
+      if (!ds) return toast('اكتب اسم القطعة', true); if (!(q >= 1 && q <= 60)) return toast('حدّد اللون وعدد القطع (1 إلى 60)', true); if (!(b > 0) || !(sp > 0)) return toast('اكتب سعر الشراء وسعر البيع', true);
       var pay = $('#pd', el).checked; close();
-      var run = function (over) { api('shipPieces', {id: x.id, qty: q, buy: b, sale: sp, desc: ds, over: over}).then(function (r) {
+      var run = function (over) { api('shipPieces', {id: x.id, qty: q, buy: b, sale: sp, desc: ds, over: over, colors: cls}).then(function (r) {
         if (r && r.ok && pay) return api('shipPay', {id: x.id, amount: Math.round(q * b * 1000) / 1000}).then(function (r2) { res3(r2 && r2.ok ? {ok: true, msg: (r.msg || 'تمت الإضافة') + ' + خُصم ثمن البضاعة من الصندوق'} : r2); });
         res3(r);
       }); };
-      buyCheck(q, b, run);
+      buyCheck(q, b, run, maxOf(cls));
     };
   });
 }
@@ -1389,8 +1433,8 @@ function buyCapLine(q, b) {
   if (after <= r.buyCap + 0.0005) return '';
   return 'اشتريتم هذا الشهر ' + fmt(now) + ' ر.ع، وبعد هذه ' + fmt(after) + ' ر.ع، أي فوق الحد (' + fmt0(r.buyCap) + ' ر.ع) بـ ' + fmt(after - r.buyCap) + ' ر.ع.';
 }
-function buyCheck(q, b, go) {
-  var cap = buyCapLine(q, b), rules = q > RL().perColor ? ['العدد ' + q + ' والقاعدة قطعتان فقط لكل لون'] : [];
+function buyCheck(q, b, go, maxPer) {
+  var mp = maxPer == null ? q : maxPer, cap = buyCapLine(q, b), rules = mp > RL().perColor ? [(maxPer == null ? 'العدد ' + q : 'لون واحد فيه ' + mp + ' قطع') + ' والقاعدة قطعتان فقط لكل لون'] : [];
   if (rules.length) return askOverride('الشراء يخالف قاعدة في الخطة', rules.concat(cap ? [cap] : []), function () { go(true); });
   if (!cap) return go(false);
   sheet('<h2>تنبيه: تجاوز حد المشتريات الشهري</h2><div class="sum" style="background:#FFF4DC;color:#7A5A00">' + esc(cap) + '</div>' +
