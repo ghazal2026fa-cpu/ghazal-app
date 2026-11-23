@@ -559,7 +559,7 @@ function readSteps(el) { var out = []; $$('[data-v]', el).forEach(function (v) {
 function colorRows(m, loc, count, prefill) {
   var s = modelStats(m), arr = (s.cols[loc] || []).slice(), sum = arr.reduce(function (a, x) { return a + x.n; }, 0), h = '';
   arr.forEach(function (x, i) { h += stepRow('c' + i, x.c, x.n, prefill ? x.n : 0).replace('data-v="c' + i + '"', 'data-v="c' + i + '" data-name="' + esc(x.c) + '"'); });
-  if (count - sum > 0) h += stepRow('cu', 'غير محدد', count - sum, prefill ? count - sum : 0).replace('data-v="cu"', 'data-v="cu" data-name="غير محدد"');
+  if (count - sum > 0) h += stepRow('cu', NO_COLOR, count - sum, prefill ? count - sum : 0).replace('data-v="cu"', 'data-v="cu" data-name="' + NO_COLOR + '"');
   return h;
 }
 function modelSheet(m) {
@@ -662,7 +662,7 @@ function openItem(code) {
   var it = byCode(code); if (!it) return;
   var k = stKey(it);
   var rows = '<div class="kv"><span>الكود</span><b style="direction:ltr">' + esc(it.c) + '</b></div>' +
-    '<div class="kv"><span>اللون</span><b>' + esc(it.cl || 'غير محدد') + '</b></div>' +
+    '<div class="kv"><span>اللون</span><b>' + esc(it.cl || NO_COLOR) + '</b></div>' +
     '<div class="kv"><span>الحالة</span><b>' + esc(it.st) + (it.loc ? ' · ' + esc(it.loc) : '') + '</b></div>' +
     '<div class="kv"><span>سعر البيع المعتمد</span><b>' + fmt(it.sp) + '</b></div>' +
     '<div class="kv"><span>التكلفة الكلية</span><b>' + fmt(it.tc) + '</b></div>';
@@ -836,7 +836,7 @@ function openAdd() {
   });
 }
 /* ===== النسخة 28: اللون واحد معتمد لكل قطعة (نفس دوال التوحيد في الخادم) ===== */
-var NO_COLOR = 'غير محدد';
+var NO_COLOR = 'بلا لون', OLD_NO_COLOR = 'غير محدد'; /* النسخة 29 */
 var BASE_COLORS = ['أسود', 'أبيض', 'أحمر', 'أزرق', 'أخضر', 'أصفر', 'ذهبي', 'فضي', 'بيج', 'وردي', 'بنفسجي', 'كحلي', 'رمادي', 'بني', 'مشمشي', 'عنابي', 'زيتي', 'سماوي', 'كريمي', 'برتقالي', 'فوشي', 'كاميل', 'خردلي'];
 var FEM_COLORS_ = {'حمراء': 'احمر', 'خضراء': 'اخضر', 'سوداء': 'اسود', 'زرقاء': 'ازرق', 'بيضاء': 'ابيض', 'صفراء': 'اصفر'};
 function colorKey_(s){
@@ -845,7 +845,7 @@ function colorKey_(s){
 }
 /* يرجع الكتابة المعتمدة: ما سبق استعماله في العمود، ثم القائمة الأساسية، ثم ما كُتب بعد تنظيفه */
 function normColor_(s, known){
-  var t = String(s == null ? '' : s).trim().replace(/\s+/g, ' ').replace(/^لون\s+/, ''); if (!t || colorKey_(t) === colorKey_(NO_COLOR)) return '';
+  var t = String(s == null ? '' : s).trim().replace(/\s+/g, ' ').replace(/^لون\s+/, ''); if (!t || colorKey_(t) === colorKey_(NO_COLOR) || colorKey_(t) === colorKey_(OLD_NO_COLOR)) return '';
   var k = colorKey_(t), list = BASE_COLORS.concat(known || []);
   for (var i = 0; i < list.length; i++) if (list[i] && colorKey_(list[i]) === k) return list[i];
   /* لون مركّب جديد: كل كلمة لونٍ أساسي تُكتب بالكتابة المعتمدة (زرقاء غامق ← أزرق غامق) */
@@ -874,6 +874,28 @@ function bindColorsInput(el) {
   $('#ca', el).onclick = function () { $('#cl', el).insertAdjacentHTML('beforeend', colRow('', 1)); bind(); var ins = $$('#cl .cn', el); ins[ins.length - 1].focus(); };
   bind();
 }
+/* النسخة 29: الصنف. البحث بالاسم أو الرقم؛ الاسم المطابق لصنف موجود يُنبَّه عليه حتى لا يتكرر. */
+function modelPickHTML() { return '<div class="f"><label>الصنف</label><div id="mpk"></div><input id="mq" placeholder="ابحث باسم الصنف أو رقمه، أو اكتب اسم صنف جديد" autocomplete="off"><div id="mres"></div></div>'; }
+function bindModelPick(el, onPick) {
+  var st = {m: '', name: '', isNew: false}, models = (S.inv && S.inv.models) || [];
+  function lastOf(m) { var its = ((S.inv && S.inv.items) || []).filter(function (i) { return i.m === m; }); return its[its.length - 1] || null; }
+  function show() {
+    $('#mpk', el).innerHTML = '<div class="sum" style="margin-bottom:0">' + (st.isNew ? 'صنف جديد: <b>' + esc(st.name) + '</b> (يُنشئ النظام رقمه)' : 'الصنف: <b>' + esc(st.name) + '</b> <small style="direction:ltr;display:inline-block">' + esc(st.m) + '</small>') + ' <button class="chip" type="button" id="mx">تغيير</button></div>';
+    $('#mq', el).style.display = 'none'; $('#mres', el).innerHTML = '';
+    $('#mx', el).onclick = function () { st.m = ''; st.name = ''; st.isNew = false; $('#mpk', el).innerHTML = ''; $('#mq', el).style.display = ''; $('#mq', el).value = ''; $('#mq', el).focus(); };
+  }
+  $('#mq', el).oninput = function () {
+    var q = this.value.trim(), k = colorKey_(q); if (!q) { $('#mres', el).innerHTML = ''; return; }
+    var hits = models.filter(function (x) { return colorKey_(x.n).indexOf(k) >= 0 || x.m.toLowerCase().indexOf(q.toLowerCase()) >= 0; }).slice(0, 8);
+    var exact = models.filter(function (x) { return colorKey_(x.n) === k; })[0];
+    $('#mres', el).innerHTML = hits.map(function (x) { return '<div class="bt" data-mp="' + esc(x.m) + '" style="cursor:pointer"><div><div class="n">' + esc(x.n || x.m) + '</div><div class="m" style="direction:ltr;text-align:right">' + esc(x.m) + '</div></div><div class="o">اختيار ‹</div></div>'; }).join('') +
+      (exact ? '<div class="sum" style="background:#FFF4DC;color:#7A5A00">هذا الصنف موجود: ' + esc(exact.m) + ' — اختره من القائمة لتضيف إليه</div>' : '') +
+      '<button class="chip" type="button" id="mnew" style="margin-top:6px">＋ صنف جديد باسم «' + esc(q) + '»</button>';
+    $$('[data-mp]', el).forEach(function (r) { r.onclick = function () { var m = r.getAttribute('data-mp'), x = models.filter(function (y) { return y.m === m; })[0] || {}; st.m = m; st.name = x.n || m; st.isNew = false; show(); onPick(st, lastOf(m)); }; });
+    $('#mnew', el).onclick = function () { if (exact && !confirm('يوجد صنف بنفس الاسم (' + exact.m + '). إنشاء صنف جديد مكرر؟')) return; st.m = ''; st.name = q; st.isNew = true; show(); onPick(st, null); };
+  };
+  return st;
+}
 function maxOf(cls) { return cls.reduce(function (m, x) { return Math.max(m, x.n); }, 0); }
 function numField(id, label, ph) { return '<div class="f"><label>' + label + '</label><input id="' + id + '" type="number" inputmode="decimal" step="0.001" placeholder="' + (ph || '') + '"></div>'; }
 function addPieceSheet() {
@@ -882,15 +904,16 @@ function addPieceSheet() {
   var data = null;
   sheet('<h2>قطعة جديدة</h2><button class="photo-btn" id="ph"><div><span>📷</span>اضغط للتصوير</div></button>' +
     '<div class="f" style="margin-top:12px"><label>الشحنة</label><select id="sh">' + ships.map(function (s) { return '<option>' + esc(s) + '</option>'; }).join('') + '</select></div>' +
-    '<div class="f"><label>اسم القطعة (بدون اللون)</label><input id="ds" placeholder="مثال: DS984 تطريز زهور"></div>' +
+    modelPickHTML() +
     '<div class="f2">' + numField('by', 'سعر الشراء (ر.ع)') + numField('sp', 'سعر البيع (ر.ع)') + '</div>' +
     colorsInput() +
     '<button class="act pri" style="width:100%" id="ok">إضافة للمخزون</button>', function (el, close) {
     bindColorsInput(el);
+    var mp = bindModelPick(el, function (st, last) { if (last) { $('#by', el).value = last.b || ''; $('#sp', el).value = last.sp || ''; } });
     $('#ph', el).onclick = function () { pickPhoto().then(function (d) { if (d) { data = d; $('#ph', el).innerHTML = '<img src="' + d + '">'; } }); };
     $('#ok', el).onclick = function () {
-      var cls = readColorsInput(el), o = {ship: $('#sh', el).value, desc: $('#ds', el).value.trim(), buy: Number($('#by', el).value), sale: Number($('#sp', el).value), qty: cls.reduce(function (s, x) { return s + x.n; }, 0), colors: cls, photo: data};
-      if (!o.desc) return toast('اكتب اسم القطعة', true);
+      var cls = readColorsInput(el), o = {ship: $('#sh', el).value, desc: mp.name, model: mp.isNew ? '' : mp.m, newModel: mp.isNew, buy: Number($('#by', el).value), sale: Number($('#sp', el).value), qty: cls.reduce(function (s, x) { return s + x.n; }, 0), colors: cls, photo: data};
+      if (!o.desc) return toast('اختر الصنف أو اكتب اسم صنف جديد', true);
       if (!(o.qty >= 1 && o.qty <= 60)) return toast('حدّد اللون وعدد القطع (1 إلى 60)', true);
       if (!(o.buy > 0) || !(o.sale > 0)) return toast('اكتب سعر الشراء والبيع', true);
       close();
@@ -1093,12 +1116,14 @@ function settingsSheet() {
   sheet('<h2>الإعدادات</h2><div class="menu">' +
     '<button id="s1"><span class="i">＋</span><div>إضافة بوتيك أو معرض<small>يظهر في التقارير وعند النقل</small></div></button>' +
     '<button id="s2"><span class="i">⌘</span><div>تغيير الرقم السري<small>لحسابك أنت فقط</small></div></button>' +
-    '<button id="s4"><span class="i">◐</span><div>ألوان القطع<small>تحديد لون القطع التي لونها غير مؤكد</small></div></button>' +
+    '<button id="s4"><span class="i">◐</span><div>ألوان القطع<small>ألوان البضاعة المتبقية لكل صنف</small></div></button>' +
+    (S.user === 'belal' ? '<button id="s5"><span class="i">⟲</span><div>إعادة تعيين رقم غزل<small>إذا نسيت غزل رقمها السري</small></div></button>' : '') +
     '<button id="s3"><span class="i">⌫</span><div>مسح ذاكرة الصور<small>إن ظهرت صورة قديمة بعد تغييرها</small></div></button></div>' +
     '<div class="stale" style="margin-top:14px">المستخدم: ' + esc(S.name || '') + ' · النسخة 28</div>', function (el, close) {
     $('#s1', el).onclick = function () { close(); addBoutiqueSheet(); };
     $('#s2', el).onclick = function () { close(); pinSheet(); };
     $('#s4', el).onclick = function () { close(); colorFixSheet(); };
+    if ($('#s5', el)) $('#s5', el).onclick = function () { close(); resetPinSheet(); };
     $('#s3', el).onclick = function () {
       S.photos = {};
       idbOpen().then(function (d) { try { if (d) d.transaction('ph', 'readwrite').objectStore('ph').clear(); } catch (e) {} });
@@ -1106,39 +1131,69 @@ function settingsSheet() {
     };
   });
 }
-/* النسخة 28: «ألوان القطع». القطع التي لونها واضح من وصفها يعتمدها بلال بضغطة، والباقي يُختار لونه قطعةً قطعة. */
+/* النسخة 29: «ألوان القطع» للبضاعة المتبقية فقط (المخزن والبوتيكات). المباع لا يظهر ولا يُلمس.
+   لكل صنف في كل مكان: عدد القطع، ثم كم منها من كل لون. بلا أوصاف قديمة ولا جدول قديم. غزل وبلال كلاهما يستطيع الحفظ. */
 function colorFixSheet() {
-  api('colorFill', {dry: true}).then(function (r) {
-    if (!r || !r.ok) return toast((r && r.msg) || 'تعذّر تحميل الألوان', true);
-    var A = r.ask || [], pick = {}, groups = {}, order = [];
-    A.forEach(function (x) { var k = x.l + ' · ' + (modelInfo(x.m).n || x.m); if (!groups[k]) { groups[k] = []; order.push(k); } groups[k].push(x); });
-    var chip = function (code, c) { return '<button class="chip" type="button" data-fc="' + esc(code) + '" data-c="' + esc(c) + '">' + esc(c) + '</button>'; };
-    sheet('<h2>ألوان القطع</h2>' +
-      (r.sure ? '<div class="card"><div class="kv"><span>قطع لونها واضح من وصفها ويطابق جدول الألوان</span><b>' + r.sure + '</b></div>' +
-        (S.user === 'belal' ? '<button class="act pri" style="width:100%;margin-top:8px" id="fa">اعتماد ألوانها</button>' : '<div class="stale">يعتمدها بلال من حسابه</div>') + '</div>' : '') +
-      (A.length ? '<div class="stale" style="margin:6px 0 10px;text-align:start">هذه القطع لونها غير مؤكد (الوصف لا يطابق جدول الألوان القديم). اضغطي لون كل قطعة كما هي فعلاً، ثم «حفظ».</div>' +
-        order.map(function (g) {
-          var gs = groups[g];
-          return '<div class="card"><h3>' + esc(g) + '</h3>' + (gs[0].table ? '<div class="stale" style="text-align:start">الجدول القديم: ' + esc(gs[0].table) + '</div>' : '') +
-            gs.map(function (x) {
-              return '<div style="padding:8px 0;border-top:1px solid var(--line)"><div class="n" style="direction:ltr;text-align:right;font-weight:700">' + esc(x.code) + '</div><div class="m" style="font-size:13px;color:var(--mute)">' + esc(x.d) + (x.hint ? ' · حسب الوصف: ' + esc(x.hint) : '') + '</div>' +
-                '<div class="cats" style="margin-top:6px">' + x.opts.map(function (c) { return chip(x.code, c); }).join('') + '<button class="chip" type="button" data-fo="' + esc(x.code) + '">لون آخر…</button></div></div>';
-            }).join('') + '</div>';
-        }).join('') + '<button class="act pri" style="width:100%" id="fs">حفظ الألوان المختارة</button>' : '<div class="empty">كل القطع لها لون ✓</div>'), function (el, close) {
-      function mark(code, c) { pick[code] = c; $$('[data-fc="' + code + '"]', el).forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-c') === c); }); }
-      $$('[data-fc]', el).forEach(function (b) { b.onclick = function () { mark(b.getAttribute('data-fc'), b.getAttribute('data-c')); }; });
-      $$('[data-fo]', el).forEach(function (b) { b.onclick = function () {
-        var code = b.getAttribute('data-fo'), t = prompt('اكتب لون القطعة ' + code); if (!t) return;
-        var c = normColor_(t, allColors()); if (!$('[data-fc="' + code + '"][data-c="' + c + '"]', el)) b.insertAdjacentHTML('beforebegin', chip(code, c));
-        $$('[data-fc="' + code + '"]', el).forEach(function (x) { x.onclick = function () { mark(code, x.getAttribute('data-c')); }; }); mark(code, c);
-      }; });
-      if ($('#fa', el)) $('#fa', el).onclick = function () { close(); api('colorFill', {apply: true}).then(after).then(function (ok) { if (ok) colorFixSheet(); }); };
-      if ($('#fs', el)) $('#fs', el).onclick = function () {
-        var items = Object.keys(pick).map(function (code) { return {code: code, c: pick[code]}; });
-        if (!items.length) return toast('اختاري لون قطعة واحدة على الأقل', true);
-        close(); api('setColor', {items: items}).then(after);
-      };
+  var inv = S.inv; if (!inv) return toast('حدّث البيانات أولاً', true);
+  var G = [], idx = {}, K = allColors();
+  inv.items.forEach(function (i) {
+    var k = stKey(i); if (!i.m || (k !== 'main' && k !== 'bt')) return;
+    var l = k === 'main' ? MAIN : i.loc, key = l + '|' + i.m;
+    if (!idx[key]) { idx[key] = {l: l, m: i.m, n: 0, cols: {}, mine: {}}; G.push(idx[key]); }
+    var g = idx[key], c = normColor_(i.cl, K); g.n++; if (c) g.cols[c] = (g.cols[c] || 0) + 1;
+  });
+  inv.items.forEach(function (i) { var c = normColor_(i.cl, K); if (!c) return; G.forEach(function (g) { if (g.m === i.m) g.mine[c] = 1; }); });
+  G.forEach(function (g) { g.set = Object.keys(g.cols).reduce(function (s, c) { return s + g.cols[c]; }, 0); });
+  G.sort(function (x, y) { return (x.l === MAIN ? 0 : 1) - (y.l === MAIN ? 0 : 1) || x.l.localeCompare(y.l) || (x.set === x.n) - (y.set === y.n) || x.m.localeCompare(y.m); });
+  var left = G.filter(function (g) { return g.set !== g.n; }).length, lastL = '';
+  var row = function (c, n) { return colRow(c, n).replace('class="cn"', 'class="cn" list="cdl"'); };
+  sheet('<h2>ألوان القطع</h2><div class="sum">البضاعة المتبقية فقط (المباع لا يظهر). لكل صنف حدّدي كم قطعة من كل لون كما هي فعلاً.<br><b>' + (G.length - left) + ' من ' + G.length + '</b> صنف مكتمل</div>' +
+    '<datalist id="cdl">' + K.map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist>' +
+    G.map(function (g, i) {
+      var head = g.l !== lastL ? '<h3 style="margin:16px 0 6px">' + esc(g.l) + '</h3>' : ''; lastL = g.l;
+      var quick = Object.keys(g.mine).filter(function (c) { return !g.cols[c]; });
+      return head + '<div class="card" data-g="' + i + '" style="padding:10px;margin-bottom:8px"><div class="kv"><span><b>' + esc(modelInfo(g.m).n || g.m) + '</b><br><small style="direction:ltr;display:inline-block;color:var(--mute)">' + esc(g.m) + '</small></span><b>' + g.n + ' قطعة</b></div>' +
+        '<div class="gl">' + Object.keys(g.cols).map(function (c) { return row(c, g.cols[c]); }).join('') + '</div>' +
+        '<div class="cats" style="margin-top:4px">' + quick.map(function (c) { return '<button class="chip" type="button" data-qc="' + esc(c) + '">' + esc(c) + '</button>'; }).join('') + '<button class="chip" type="button" data-add="1">＋ لون</button></div>' +
+        '<div class="stale gs" style="margin-top:6px;text-align:start"></div></div>';
+    }).join('') + '<button class="act pri" style="width:100%;margin-top:8px" id="fs">حفظ الألوان</button>', function (el, close) {
+    function read(card) { var o = []; $$('.cr', card).forEach(function (r) { var c = normColor_($('.cn', r).value, K), n = Math.floor(Number($('.cv', r).value)); if (c && n > 0) { var e = o.filter(function (x) { return x.c === c; })[0]; if (e) e.n += n; else o.push({c: c, n: n}); } }); return o; }
+    function upd(card) {
+      var g = G[Number(card.getAttribute('data-g'))], t = read(card).reduce(function (s, x) { return s + x.n; }, 0), st = $('.gs', card);
+      st.innerHTML = t === g.n ? '<span class="pos">✓ مكتمل</span>' : t > g.n ? '<span class="neg">⚠ المحدد ' + t + ' أكثر من عدد القطع ' + g.n + '</span>' : 'المحدد ' + t + ' من ' + g.n + (t ? ' · الباقي بلا لون' : '');
+    }
+    function bind(card) { $$('.cr input', card).forEach(function (x) { x.oninput = function () { upd(card); }; }); $$('.cr button', card).forEach(function (b) { b.onclick = function () { b.parentNode.remove(); upd(card); }; }); upd(card); }
+    $$('[data-g]', el).forEach(function (card) {
+      $$('[data-qc]', card).forEach(function (b) { b.onclick = function () { $('.gl', card).insertAdjacentHTML('beforeend', row(b.getAttribute('data-qc'), 1)); b.remove(); bind(card); }; });
+      $('[data-add]', card).onclick = function () { $('.gl', card).insertAdjacentHTML('beforeend', row('', 1)); bind(card); var ins = $$('.cn', card); ins[ins.length - 1].focus(); };
+      bind(card);
     });
+    $('#fs', el).onclick = function () {
+      var groups = [], over = '';
+      $$('[data-g]', el).forEach(function (card) {
+        var g = G[Number(card.getAttribute('data-g'))], o = read(card), t = o.reduce(function (s, x) { return s + x.n; }, 0);
+        if (t > g.n) over = over || (modelInfo(g.m).n || g.m) + ' في ' + g.l;
+        var same = o.length === Object.keys(g.cols).length && o.every(function (x) { return g.cols[x.c] === x.n; });
+        if (!same) groups.push({m: g.m, loc: g.l, colors: o});
+      });
+      if (over) return toast('المحدد أكثر من عدد القطع: ' + over, true);
+      if (!groups.length) return toast('لا تغيير للحفظ', true);
+      close(); api('colorsSave', {groups: groups}).then(after);
+    };
+  });
+}
+/* النسخة 29: بلال يعيّن رقماً جديداً لغزل إن نسيته */
+function resetPinSheet() {
+  sheet('<h2>إعادة تعيين رقم غزل</h2><div class="sum">لا يُطلب رقمها القديم. أخبرها بالرقم الجديد، وتستطيع تغييره بعدها من حسابها.</div>' +
+    '<div class="f"><label>الرقم الجديد لغزل (6 إلى 8 أرقام)</label><input id="n" type="password" inputmode="numeric" autocomplete="off"></div>' +
+    '<div class="f"><label>أعد كتابة الرقم</label><input id="n2" type="password" inputmode="numeric" autocomplete="off"></div>' +
+    '<button class="act pri" style="width:100%" id="ok">حفظ الرقم الجديد</button>', function (el, close) {
+    $('#ok', el).onclick = function () {
+      var n = $('#n', el).value;
+      if (n !== $('#n2', el).value) return toast('الرقمان غير متطابقين', true);
+      if (!/^[0-9]{6,8}$/.test(n)) return toast('الرقم من 6 إلى 8 أرقام', true);
+      close(); api('resetPin', {user: 'ghazal', nw: n}).then(function (r) { toast((r && r.msg) || 'تعذرت إعادة التعيين', !(r && r.ok)); });
+    };
   });
 }
 function addBoutiqueSheet() {
@@ -1154,13 +1209,13 @@ function addBoutiqueSheet() {
 }
 function pinSheet() {
   sheet('<h2>تغيير الرقم السري</h2><div class="f"><label>الرقم الحالي</label><input id="o" type="password" inputmode="numeric" autocomplete="off"></div>' +
-    '<div class="f"><label>الرقم الجديد (4 إلى 8 أرقام)</label><input id="n" type="password" inputmode="numeric" autocomplete="off"></div>' +
+    '<div class="f"><label>الرقم الجديد (6 إلى 8 أرقام)</label><input id="n" type="password" inputmode="numeric" autocomplete="off"></div>' +
     '<div class="f"><label>أعد كتابة الرقم الجديد</label><input id="n2" type="password" inputmode="numeric" autocomplete="off"></div>' +
     '<button class="act pri" style="width:100%" id="ok">حفظ</button>', function (el, close) {
     $('#ok', el).onclick = function () {
       var o = $('#o', el).value, n = $('#n', el).value;
       if (n !== $('#n2', el).value) return toast('الرقمان الجديدان غير متطابقين', true);
-      if (!/^[0-9]{4,8}$/.test(n)) return toast('الرقم من 4 إلى 8 أرقام فقط', true);
+      if (!/^[0-9]{6,8}$/.test(n)) return toast('الرقم الجديد من 6 إلى 8 أرقام', true);
       close(); api('changePin', {old: o, nw: n}).then(function (r) { toast((r && r.msg) || 'تعذر التغيير', !(r && r.ok)); });
     };
   });
@@ -1263,10 +1318,11 @@ function cancelShipSheet(x) {
   });
 }
 function shipPiecesSheet(x) {
-  sheet('<h2>قطع للشحنة ' + esc(x.id) + '</h2><div class="f"><label>اسم القطعة (بدون اللون)</label><input id="ds"></div>' + colorsInput() + '<div class="f"><label>سعر الشراء للقطعة</label><div style="display:flex;gap:8px"><input id="b" type="number" inputmode="decimal" step="0.001" style="flex:1"><select id="bc" style="width:110px"><option value="omr">ر.ع</option><option value="cny">يوان</option></select></div></div>' +
+  sheet('<h2>قطع للشحنة ' + esc(x.id) + '</h2>' + modelPickHTML() + colorsInput() + '<div class="f"><label>سعر الشراء للقطعة</label><div style="display:flex;gap:8px"><input id="b" type="number" inputmode="decimal" step="0.001" style="flex:1"><select id="bc" style="width:110px"><option value="omr">ر.ع</option><option value="cny">يوان</option></select></div></div>' +
     '<div class="f" id="rw" style="display:none"><label>سعر الصرف: كم يوان لكل 1 ر.ع (حسب تحويلك للصراري)</label><input id="rt" type="number" inputmode="decimal" step="0.0001" value="' + (ls('gz_cny') || '') + '"><div class="stale" id="cv" style="margin-top:6px"></div></div>' + numField('s', 'سعر البيع المعتمد (ر.ع)') +
     '<label style="display:flex;gap:8px;align-items:center;margin:10px 0"><input type="checkbox" id="pd" checked> دفعتُ ثمن هذه القطع من نقد المشروع (يُخصم من الصندوق الآن)</label><button class="act pri" style="width:100%" id="ok">إضافة</button><div class="stale" style="margin-top:12px">تُنشأ الأكواد تلقائياً، وبعدها صوّر كل قطعة من المخزون.</div>', function (el, close) {
     bindColorsInput(el);
+    var mp = bindModelPick(el, function (st, last) { if (last) { $('#bc', el).value = 'omr'; $('#b', el).value = last.b || ''; $('#s', el).value = last.sp || ''; conv(); } });
     function conv() {
       var cny = $('#bc', el).value === 'cny'; $('#rw', el).style.display = cny ? '' : 'none';
       var y = Number($('#b', el).value), r = Number($('#rt', el).value);
@@ -1274,11 +1330,11 @@ function shipPiecesSheet(x) {
     }
     ['#bc', '#b', '#rt'].forEach(function (k) { $(k, el).oninput = conv; $(k, el).onchange = conv; });
     $('#ok', el).onclick = function () {
-      var cls = readColorsInput(el), ds = $('#ds', el).value.trim(), q = cls.reduce(function (s, x) { return s + x.n; }, 0), b = Number($('#b', el).value), sp = Number($('#s', el).value);
+      var cls = readColorsInput(el), ds = mp.name, q = cls.reduce(function (s, x) { return s + x.n; }, 0), b = Number($('#b', el).value), sp = Number($('#s', el).value);
       if ($('#bc', el).value === 'cny') { var rt = Number($('#rt', el).value); if (!(rt > 0)) return toast('اكتب سعر الصرف', true); ls('gz_cny', String(rt)); b = Math.round(b / rt * 1000) / 1000; }
-      if (!ds) return toast('اكتب اسم القطعة', true); if (!(q >= 1 && q <= 60)) return toast('حدّد اللون وعدد القطع (1 إلى 60)', true); if (!(b > 0) || !(sp > 0)) return toast('اكتب سعر الشراء وسعر البيع', true);
+      if (!ds) return toast('اختر الصنف أو اكتب اسم صنف جديد', true); if (!(q >= 1 && q <= 60)) return toast('حدّد اللون وعدد القطع (1 إلى 60)', true); if (!(b > 0) || !(sp > 0)) return toast('اكتب سعر الشراء وسعر البيع', true);
       var pay = $('#pd', el).checked; close();
-      var run = function (over) { api('shipPieces', {id: x.id, qty: q, buy: b, sale: sp, desc: ds, over: over, colors: cls}).then(function (r) {
+      var run = function (over) { api('shipPieces', {id: x.id, qty: q, buy: b, sale: sp, desc: ds, over: over, colors: cls, model: mp.isNew ? '' : mp.m, newModel: mp.isNew}).then(function (r) {
         if (r && r.ok && pay) return api('shipPay', {id: x.id, amount: Math.round(q * b * 1000) / 1000}).then(function (r2) { res3(r2 && r2.ok ? {ok: true, msg: (r.msg || 'تمت الإضافة') + ' + خُصم ثمن البضاعة من الصندوق'} : r2); });
         res3(r);
       }); };
