@@ -216,6 +216,7 @@ function renderBody() {
 }
 function openMenu() {
   sheet('<h2>' + esc(S.name || '') + '</h2><div class="menu">' +
+    '<button id="mp"><span class="i">＋</span><div>فاتورة مشتريات<small>شراء من مورد: القطع والألوان والصور والمصاريف والدفع في حفظ واحد</small></div></button>' +
     '<button id="m3"><span class="i">☰</span><div>سجل الحركات<small>المصروفات والنقد والمسحوبات، مع حذف ما سُجّل بالخطأ</small></div></button>' +
     '<button id="m5"><span class="i">▤</span><div>الشحنات والموردين<small>شحنة جديدة، قطع، رسوم، وصول، دفعات أسامة</small></div></button>' +
     '<button id="m6"><span class="i">❏</span><div>الأرشيف والإيصالات<small>تحويلات، فواتير مشتريات، فواتير البوتيك، مرجع وحفظ</small></div></button>' +
@@ -228,6 +229,7 @@ function openMenu() {
     $('#m1', el).onclick = function () { close(); refreshBtn(); };
     $('#m2', el).onclick = function () { close(); logout(); };
     $('#m3', el).onclick = function () { close(); logSheet(); };
+    $('#mp', el).onclick = function () { close(); purchaseSheet(); };
     $('#m9', el).onclick = function () { close(); countSheet(); };
     $('#m4', el).onclick = function () { close(); settingsSheet(); };
     $('#m5', el).onclick = function () { close(); shipsSheet(); };
@@ -853,9 +855,10 @@ function normColor_(s, known){
 }
 function allColors() { var o = BASE_COLORS.slice(); ((S.inv && S.inv.items) || []).forEach(function (i) { var c = normColor_(i.cl, o); if (c && o.indexOf(c) < 0) o.push(c); }); return o; }
 function colorsInput() {
-  return '<div class="f"><label>الألوان والعدد</label><div class="stale" style="margin:0 0 6px;text-align:start">اضغط لوناً لإضافته، أو اكتب لوناً جديداً. اللون الذي تكتبه هنا هو المعتمد للقطعة في كل مكان.</div>' +
+  return '<div class="f"><label>الألوان والعدد</label><div class="stale" style="margin:0 0 6px;text-align:start">اللون اختياري. اضغط لوناً لإضافته أو اكتب لوناً جديداً، وما لا تعرف لونه اكتب عدده في «عدد بلا لون».</div>' +
     '<div class="cats" id="cpk">' + allColors().map(function (c) { return '<button class="chip" type="button" data-pc="' + esc(c) + '">' + esc(c) + '</button>'; }).join('') + '</div>' +
-    '<div id="cl" style="margin-top:8px"></div><button class="chip" type="button" id="ca">＋ لون جديد</button><div class="sum" id="ct" style="margin-top:8px"></div></div>';
+    '<div id="cl" style="margin-top:8px"></div><button class="chip" type="button" id="ca">＋ لون جديد</button>' +
+    '<div class="f" style="margin-top:10px"><label>عدد بلا لون (اختياري)</label><input id="nq" type="number" inputmode="numeric" min="0" placeholder="0"></div><div class="sum" id="ct" style="margin-top:8px"></div></div>';
 }
 function readColorsInput(el) {
   var o = [], K = allColors();
@@ -863,7 +866,8 @@ function readColorsInput(el) {
   return o;
 }
 function bindColorsInput(el) {
-  function upd() { var o = readColorsInput(el), t = o.reduce(function (s, x) { return s + x.n; }, 0); $('#ct', el).innerHTML = t ? 'المجموع <b>' + t + '</b> قطعة: ' + o.map(function (x) { return esc(x.c) + ' ' + x.n; }).join(' · ') : 'لم تُحدَّد ألوان بعد'; }
+  function upd() { var o = readColorsInput(el), nq = noColorQty(el), t = o.reduce(function (s, x) { return s + x.n; }, 0) + nq; $('#ct', el).innerHTML = t ? 'المجموع <b>' + t + '</b> قطعة: ' + o.map(function (x) { return esc(x.c) + ' ' + x.n; }).concat(nq ? [NO_COLOR + ' ' + nq] : []).join(' · ') : 'لم يُحدَّد عدد بعد'; }
+  if ($('#nq', el)) $('#nq', el).oninput = upd;
   function bind() { $$('#cl .cr input', el).forEach(function (i) { i.oninput = upd; }); $$('#cl .cr button', el).forEach(function (b) { b.onclick = function () { b.parentNode.remove(); upd(); }; }); upd(); }
   $$('[data-pc]', el).forEach(function (b) { b.onclick = function () {
     var c = b.getAttribute('data-pc'), ex = null;
@@ -896,6 +900,10 @@ function bindModelPick(el, onPick) {
   };
   return st;
 }
+function noColorQty(el) { var e = $('#nq', el); return e ? Math.max(0, Math.floor(Number(e.value)) || 0) : 0; }
+function totalQty(el, cls) { return cls.reduce(function (s, x) { return s + x.n; }, 0) + noColorQty(el); }
+/* النسخة 30: إن سُجّلت نفس القطع قبل أقل من 10 دقائق يسأل الخادم، والتسجيل مرة ثانية باختيارك */
+function apiDup(action, q) { return api(action, q).then(function (r) { if (r && r.err === 'dup') { if (confirm(r.msg)) { q.dupOk = true; return api(action, q); } return {ok: false, msg: 'لم تُسجَّل (تجنباً للتكرار)'}; } return r; }); }
 function maxOf(cls) { return cls.reduce(function (m, x) { return Math.max(m, x.n); }, 0); }
 function numField(id, label, ph) { return '<div class="f"><label>' + label + '</label><input id="' + id + '" type="number" inputmode="decimal" step="0.001" placeholder="' + (ph || '') + '"></div>'; }
 function addPieceSheet() {
@@ -912,12 +920,12 @@ function addPieceSheet() {
     var mp = bindModelPick(el, function (st, last) { if (last) { $('#by', el).value = last.b || ''; $('#sp', el).value = last.sp || ''; } });
     $('#ph', el).onclick = function () { pickPhoto().then(function (d) { if (d) { data = d; $('#ph', el).innerHTML = '<img src="' + d + '">'; } }); };
     $('#ok', el).onclick = function () {
-      var cls = readColorsInput(el), o = {ship: $('#sh', el).value, desc: mp.name, model: mp.isNew ? '' : mp.m, newModel: mp.isNew, buy: Number($('#by', el).value), sale: Number($('#sp', el).value), qty: cls.reduce(function (s, x) { return s + x.n; }, 0), colors: cls, photo: data};
+      var cls = readColorsInput(el), o = {ship: $('#sh', el).value, desc: mp.name, model: mp.isNew ? '' : mp.m, newModel: mp.isNew, buy: Number($('#by', el).value), sale: Number($('#sp', el).value), qty: totalQty(el, cls), colors: cls, photo: data};
       if (!o.desc) return toast('اختر الصنف أو اكتب اسم صنف جديد', true);
-      if (!(o.qty >= 1 && o.qty <= 60)) return toast('حدّد اللون وعدد القطع (1 إلى 60)', true);
+      if (!(o.qty >= 1 && o.qty <= 60)) return toast('حدّد عدد القطع (1 إلى 60)، بألوانها أو بلا لون', true);
       if (!(o.buy > 0) || !(o.sale > 0)) return toast('اكتب سعر الشراء والبيع', true);
       close();
-      buyCheck(o.qty, o.buy, function (over) { if (over) o.over = true; api('addPiece', o).then(after); }, maxOf(cls));
+      buyCheck(o.qty, o.buy, function (over) { if (over) o.over = true; apiDup('addPiece', o).then(after); }, maxOf(cls));
     };
   });
 }
@@ -1196,6 +1204,128 @@ function resetPinSheet() {
     };
   });
 }
+/* ===== النسخة 30: فاتورة مشتريات =====
+   المورد، التاريخ، رقم الشحنة (تلقائي من الشهر والسنة)، العملة وسعرها، البنود (الصنف والألوان والأسعار والصورة)، المصاريف،
+   طريقة الدفع، ثم حفظ واحد. المسودة تُحفظ في الجوال أولاً بأول حتى لا تضيع. */
+var CURS = [['OMR', 'ريال عماني'], ['YER', 'ريال يمني'], ['SAR', 'ريال سعودي'], ['CNY', 'يوان صيني']];
+function curName(c) { return (CURS.filter(function (x) { return x[0] === c; })[0] || CURS[0])[1]; }
+function defRate(c) { var r = (S.plan && S.plan.sup && S.plan.sup.rates) || {}; return c === 'YER' ? (r['يمني'] || '') : c === 'SAR' ? (r['سعودي'] || '') : c === 'CNY' ? (ls('gz_cny') || '') : 1; }
+function isOsama(n) { return colorKey_(n).replace(/\s+/g, '') === colorKey_('أسامة راجح').replace(/\s+/g, ''); }
+function autoShip(day) {
+  var base = String(day).slice(5, 7) + String(day).slice(2, 4), ids = (S.meta && S.meta.shipments) || [];
+  if (ids.indexOf(base) < 0) return base;
+  for (var i = 1; i < 26; i++) { var c = base + String.fromCharCode(65 + i); if (ids.indexOf(c) < 0) return c; }
+  return '';
+}
+var INVD = null;
+function invNew() { return {id: 'INV' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), date: new Date().toISOString().slice(0, 10), supplier: '', country: '', ship: '', cur: 'OMR', rate: 1, pay: '', feesPay: 'cash', status: 'وصلت', items: [], fees: [], note: ''}; }
+function invLoad() { if (INVD) return INVD; try { INVD = JSON.parse(ls('gz_inv_draft') || 'null'); } catch (e) { INVD = null; } return INVD || (INVD = invNew()); }
+function invSave() { try { ls('gz_inv_draft', JSON.stringify(INVD)); } catch (e) { try { var c = JSON.parse(JSON.stringify(INVD)); c.items.forEach(function (x) { x.photo = ''; }); ls('gz_inv_draft', JSON.stringify(c)); } catch (e2) {} } }
+function invTotals(D) {
+  var rate = D.cur === 'OMR' ? 1 : Number(D.rate) || 0, g = 0, pcs = 0;
+  D.items.forEach(function (x) { g += x.qty * x.buy; pcs += x.qty; });
+  var fees = 0; D.fees.forEach(function (x) { var fr = x.cur === 'OMR' ? 1 : Number(x.rate) || 0; if (fr > 0 && x.amount > 0) fees += x.amount / fr; });
+  return {goods: g, omr: rate > 0 ? Math.round(g / rate * 1000) / 1000 : 0, pcs: pcs, fees: Math.round(fees * 1000) / 1000};
+}
+function purchaseSheet() {
+  var D = invLoad(), sups = (S.meta && S.meta.suppliers && S.meta.suppliers.length ? S.meta.suppliers : ['أسامة راجح']), T = invTotals(D), isNewSup = D.supplier && sups.indexOf(D.supplier) < 0;
+  var chips = function (name, list, cur) { return '<div class="cats">' + list.map(function (x) { return '<button class="chip' + (cur === x[0] ? ' on' : '') + '" type="button" data-' + name + '="' + x[0] + '"' + (x[2] ? ' disabled style="opacity:.45"' : '') + '>' + x[1] + '</button>'; }).join('') + '</div>'; };
+  sheet('<h2>فاتورة مشتريات</h2><div class="stale" style="margin:-6px 0 10px;direction:ltr;text-align:right">' + esc(D.id) + '</div>' +
+    '<div class="f"><label>المورد</label><select id="isup"><option value="">اختر المورد</option>' + sups.map(function (s) { return '<option' + (s === D.supplier ? ' selected' : '') + '>' + esc(s) + '</option>'; }).join('') + '<option value="__new"' + (isNewSup ? ' selected' : '') + '>＋ مورد جديد</option></select></div>' +
+    '<div class="f2" id="inew" style="' + (isNewSup ? '' : 'display:none') + '"><div class="f"><label>اسم المورد الجديد</label><input id="isn" value="' + esc(isNewSup ? D.supplier : '') + '"></div><div class="f"><label>البلد</label><input id="isc" value="' + esc(D.country) + '"></div></div>' +
+    '<div class="f2"><div class="f"><label>التاريخ</label><input id="idt" type="date" value="' + esc(D.date) + '"></div><div class="f"><label>رقم الشحنة</label><input id="ish" value="' + esc(D.ship) + '" placeholder="تلقائي: ' + esc(autoShip(D.date)) + '"></div></div>' +
+    '<div class="f2"><div class="f"><label>العملة</label><select id="icur">' + CURS.map(function (c) { return '<option value="' + c[0] + '"' + (c[0] === D.cur ? ' selected' : '') + '>' + c[1] + '</option>'; }).join('') + '</select></div>' +
+    '<div class="f" id="irw" style="' + (D.cur === 'OMR' ? 'display:none' : '') + '"><label>كم ' + esc(curName(D.cur)) + ' لكل 1 ر.ع</label><input id="irt" type="number" inputmode="decimal" step="0.0001" value="' + esc(D.rate) + '"></div></div>' +
+    '<h3 style="margin:14px 0 6px">البنود (' + D.items.length + ')</h3>' +
+    (D.items.length ? D.items.map(function (x, i) { var cs = (x.colors || []).map(function (c) { return esc(c.c) + ' ' + c.n; }), nc = x.qty - (x.colors || []).reduce(function (s, c) { return s + c.n; }, 0); if (nc > 0) cs.push(NO_COLOR + ' ' + nc);
+      return '<div class="bt"><div><div class="n">' + esc(x.name) + (x.model ? ' <small style="direction:ltr;display:inline-block">' + esc(x.model) + '</small>' : ' <small>(صنف جديد)</small>') + (x.photo ? ' 📷' : '') + '</div><div class="m">' + x.qty + ' قطعة · ' + cs.join('، ') + ' · شراء ' + fmt(x.buy) + ' ' + esc(curName(D.cur)) + ' · بيع ' + fmt(x.sale) + '</div></div><div class="o" style="display:flex;gap:6px"><button class="chip" type="button" data-ie="' + i + '">تعديل</button><button class="chip" type="button" data-id="' + i + '">✕</button></div></div>'; }).join('') : '<div class="empty" style="padding:10px">لا بنود بعد</div>') +
+    '<button class="act" style="width:100%;margin:6px 0 12px" id="iadd">＋ بند</button>' +
+    '<h3 style="margin:8px 0 6px">مصاريف الفاتورة</h3><div id="ifl">' + D.fees.map(function (x, i) {
+      return '<div class="card" style="padding:8px;margin-bottom:6px" data-fi="' + i + '"><div class="f2"><div class="f"><select class="fk"><option value="ship"' + (x.kind === 'ship' ? ' selected' : '') + '>الشحن</option><option value="conv"' + (x.kind === 'conv' ? ' selected' : '') + '>عمولة التحويل</option><option value="other"' + (x.kind === 'other' ? ' selected' : '') + '>رسوم أخرى</option></select></div><div class="f"><input class="fn" placeholder="اسم الرسوم" value="' + esc(x.name || '') + '"' + (x.kind === 'other' ? '' : ' style="display:none"') + '></div></div>' +
+        '<div class="f2"><div class="f"><input class="fa" type="number" inputmode="decimal" step="0.001" placeholder="المبلغ" value="' + esc(x.amount || '') + '"></div><div class="f"><select class="fc">' + CURS.map(function (c) { return '<option value="' + c[0] + '"' + (c[0] === x.cur ? ' selected' : '') + '>' + c[1] + '</option>'; }).join('') + '</select></div></div>' +
+        '<div class="f2"><div class="f"' + (x.cur === 'OMR' ? ' style="display:none"' : '') + '><input class="fr" type="number" inputmode="decimal" step="0.0001" placeholder="السعر لكل 1 ر.ع" value="' + esc(x.rate || '') + '"></div><div class="f" style="text-align:end"><button class="chip" type="button" data-fd="' + i + '">حذف</button></div></div></div>';
+    }).join('') + '</div><button class="chip" type="button" id="ifadd">＋ مصروف</button>' +
+    '<div class="f" style="margin-top:14px"><label>طريقة دفع البضاعة</label>' + chips('pay', [['credit', 'آجل على المورد', !isOsama(D.supplier)], ['cash', 'نقد من المشروع'], ['belal', 'من حساب بلال']], D.pay) + (isOsama(D.supplier) || !D.supplier ? '' : '<div class="stale" style="text-align:start">الآجل متاح الآن لأسامة راجح فقط.</div>') + '</div>' +
+    (D.fees.length ? '<div class="f"><label>دفع المصاريف</label>' + chips('fp', [['cash', 'نقد من المشروع'], ['belal', 'من حساب بلال']], D.feesPay) + '</div>' : '') +
+    '<div class="f"><label>حالة الشحنة</label>' + chips('st', [['وصلت', 'وصلت (القطع في المخزن)'], ['في الطريق', 'في الطريق']], D.status) + '</div>' +
+    '<div class="f"><label>ملاحظة (اختياري)</label><input id="inote" value="' + esc(D.note) + '"></div>' +
+    '<div class="sum">' + T.pcs + ' قطعة · البضاعة ' + fmt(T.goods) + ' ' + esc(curName(D.cur)) + (D.cur !== 'OMR' ? ' = <b>' + fmt(T.omr) + ' ر.ع</b>' : '') + (T.fees ? ' · المصاريف ' + fmt(T.fees) + ' ر.ع' : '') + '</div>' +
+    '<button class="act pri" style="width:100%" id="isave">حفظ الفاتورة</button><div style="text-align:center;margin-top:10px"><button class="chip" type="button" id="iclr">حذف المسودة</button></div>', function (el, close) {
+    function keep() { D.date = $('#idt', el).value || D.date; D.ship = $('#ish', el).value.trim(); D.note = $('#inote', el).value; var sv = $('#isup', el).value; if (sv === '__new') { D.supplier = $('#isn', el).value.trim(); D.country = $('#isc', el).value.trim(); } else D.supplier = sv;
+      if ($('#irt', el)) D.rate = D.cur === 'OMR' ? 1 : Number($('#irt', el).value) || '';
+      $$('[data-fi]', el).forEach(function (c) { var x = D.fees[Number(c.getAttribute('data-fi'))]; x.kind = $('.fk', c).value; x.name = $('.fn', c).value.trim(); x.amount = Number($('.fa', c).value) || 0; x.cur = $('.fc', c).value; x.rate = x.cur === 'OMR' ? 1 : Number($('.fr', c).value) || ''; });
+      invSave(); }
+    function again() { keep(); close(); purchaseSheet(); }
+    $$('input,select', el).forEach(function (x) { x.addEventListener('change', keep); });
+    $('#isup', el).onchange = function () { keep(); if (!isOsama(D.supplier) && D.pay === 'credit') D.pay = ''; again(); };
+    $('#idt', el).onchange = again;
+    $('#icur', el).onchange = function () { keep(); D.cur = this.value; D.rate = defRate(D.cur); again(); };
+    $$('.fk,.fc', el).forEach(function (x) { x.onchange = function () { keep(); var c = x.closest('[data-fi]'), fe = D.fees[Number(c.getAttribute('data-fi'))]; if (x.classList.contains('fc')) fe.rate = fe.cur === D.cur ? D.rate : defRate(fe.cur); again(); }; });
+    $$('[data-pay]', el).forEach(function (b) { b.onclick = function () { keep(); D.pay = b.getAttribute('data-pay'); again(); }; });
+    $$('[data-fp]', el).forEach(function (b) { b.onclick = function () { keep(); D.feesPay = b.getAttribute('data-fp'); again(); }; });
+    $$('[data-st]', el).forEach(function (b) { b.onclick = function () { keep(); D.status = b.getAttribute('data-st'); again(); }; });
+    $('#iadd', el).onclick = function () { keep(); close(); invItemSheet(-1); };
+    $$('[data-ie]', el).forEach(function (b) { b.onclick = function () { keep(); close(); invItemSheet(Number(b.getAttribute('data-ie'))); }; });
+    $$('[data-id]', el).forEach(function (b) { b.onclick = function () { keep(); D.items.splice(Number(b.getAttribute('data-id')), 1); again(); }; });
+    $('#ifadd', el).onclick = function () { keep(); D.fees.push({kind: 'ship', name: '', amount: 0, cur: 'OMR', rate: 1}); again(); };
+    $$('[data-fd]', el).forEach(function (b) { b.onclick = function () { keep(); D.fees.splice(Number(b.getAttribute('data-fd')), 1); again(); }; });
+    $('#iclr', el).onclick = function () { if (!confirm('حذف مسودة الفاتورة؟')) return; INVD = invNew(); ls('gz_inv_draft', null); close(); toast('حُذفت المسودة'); };
+    $('#isave', el).onclick = function () {
+      keep();
+      if (!D.supplier) return toast('اختر المورد', true);
+      if (D.cur !== 'OMR' && !(Number(D.rate) > 0)) return toast('اكتب سعر الصرف', true);
+      if (!D.items.length) return toast('أضف بنداً واحداً على الأقل', true);
+      if (!D.pay) return toast('اختر طريقة دفع البضاعة', true);
+      if (D.fees.some(function (x) { return x.amount > 0 && x.cur !== 'OMR' && !(Number(x.rate) > 0); })) return toast('اكتب سعر صرف المصاريف', true);
+      var T2 = invTotals(D), warn = [], cap = buyCapLine(1, T2.omr), sp = S.plan && S.plan.sup;
+      if (cap) warn.push(cap);
+      if (D.pay === 'credit' && sp && sp.left + T2.omr > sp.cap + 0.0005) warn.push('دين ' + sp.name + ' سيصبح ' + fmt(sp.left + T2.omr) + ' ر.ع والسقف ' + fmt0(sp.cap) + ' ر.ع');
+      D.items.forEach(function (x) { var m = (x.colors || []).reduce(function (s, c) { return Math.max(s, c.n); }, 0); if (m > RL().perColor) warn.push(x.name + ': لون واحد فيه ' + m + ' قطع والقاعدة قطعتان لكل لون'); });
+      var go = function () { close(); invSubmit(D); };
+      if (!warn.length) return go();
+      sheet('<h2>تنبيه قبل الحفظ</h2>' + warn.map(function (t) { return '<div class="sum" style="background:#FFF4DC;color:#7A5A00">' + esc(t) + '</div>'; }).join('') + '<button class="act pri" style="width:100%" id="y">متابعة الحفظ</button><div style="text-align:center;margin-top:10px"><button class="chip" id="n">رجوع</button></div>', function (e2, c2) {
+        $('#y', e2).onclick = function () { c2(); invSubmit(D); }; $('#n', e2).onclick = function () { c2(); purchaseSheet(); };
+      });
+    };
+  });
+}
+function invSubmit(D) {
+  if (D.cur === 'CNY' && D.rate) ls('gz_cny', String(D.rate));
+  var q = {inv: D.id, date: D.date, supplier: D.supplier, country: D.country, ship: D.ship, cur: D.cur, rate: D.cur === 'OMR' ? 1 : Number(D.rate), pay: D.pay, feesPay: D.feesPay, status: D.status, note: D.note,
+    items: D.items.map(function (x) { return {name: x.name, model: x.model || '', newModel: !x.model, qty: x.qty, buy: x.buy, sale: x.sale, colors: x.colors || [], photo: x.photo || ''}; }),
+    fees: D.fees.filter(function (x) { return x.amount > 0; }).map(function (x) { return {kind: x.kind, name: x.name, amount: x.amount, cur: x.cur, rate: x.cur === 'OMR' ? 1 : Number(x.rate)}; })};
+  apiDup('purchase', q).then(function (r) {
+    if (r && (r.ok || r.err === 'exists')) { INVD = invNew(); ls('gz_inv_draft', null); }
+    if (r && r.err === 'exists') r = {ok: true, msg: 'هذه الفاتورة محفوظة مسبقاً، ولم تُسجَّل مرة ثانية'};
+    after(r).then(function (ok) { if (!ok) purchaseSheet(); });
+  });
+}
+function invItemSheet(idx) {
+  var D = invLoad(), x = idx >= 0 ? JSON.parse(JSON.stringify(D.items[idx])) : {name: '', model: '', colors: [], qty: 0, buy: '', sale: '', photo: ''};
+  sheet('<h2>' + (idx >= 0 ? 'تعديل بند' : 'بند جديد') + '</h2>' + modelPickHTML() + colorsInput() +
+    '<div class="f2"><div class="f"><label>سعر الشراء للقطعة (' + esc(curName(D.cur)) + ')</label><input id="ib" type="number" inputmode="decimal" step="0.001" value="' + esc(x.buy) + '"></div><div class="f"><label>سعر البيع (ر.ع)</label><input id="is" type="number" inputmode="decimal" step="0.001" value="' + esc(x.sale) + '"></div></div>' +
+    '<button class="photo-btn" id="iph">' + (x.photo ? '<img src="' + x.photo + '">' : '<div><span>📷</span>صورة البند (اختياري) — تُرفق بكل قطعه</div>') + '</button>' +
+    '<button class="act pri" style="width:100%;margin-top:12px" id="iok">' + (idx >= 0 ? 'حفظ البند' : 'إضافة البند') + '</button><div style="text-align:center;margin-top:10px"><button class="chip" id="ibk">رجوع للفاتورة</button></div>', function (el, close) {
+    bindColorsInput(el);
+    var rate = D.cur === 'OMR' ? 1 : Number(D.rate) || 1;
+    var mp = bindModelPick(el, function (st, last) { if (last) { $('#ib', el).value = Math.round((last.b || 0) * rate * 1000) / 1000 || ''; $('#is', el).value = last.sp || ''; } });
+    if (x.name) { mp.m = x.model; mp.name = x.name; mp.isNew = !x.model; $('#mq', el).value = x.name; $('#mq', el).dispatchEvent(new Event('input')); if (x.model) { var r0 = $('[data-mp="' + x.model + '"]', el); if (r0) r0.click(); } else { var nw = $('#mnew', el); if (nw) nw.click(); } $('#ib', el).value = x.buy; $('#is', el).value = x.sale; }
+    (x.colors || []).forEach(function (c) { $('#cl', el).insertAdjacentHTML('beforeend', colRow(c.c, c.n)); });
+    if (x.qty) { var nc = x.qty - (x.colors || []).reduce(function (s, c) { return s + c.n; }, 0); if (nc > 0) $('#nq', el).value = nc; }
+    bindColorsInput(el);
+    $('#iph', el).onclick = function () { pickPhoto().then(function (d) { if (d) { x.photo = d; $('#iph', el).innerHTML = '<img src="' + d + '">'; } }); };
+    $('#ibk', el).onclick = function () { close(); purchaseSheet(); };
+    $('#iok', el).onclick = function () {
+      var cls = readColorsInput(el), q = totalQty(el, cls), b = Number($('#ib', el).value), s = Number($('#is', el).value);
+      if (!mp.name) return toast('اختر الصنف أو اكتب اسم صنف جديد', true);
+      if (!(q >= 1 && q <= 60)) return toast('حدّد عدد القطع (1 إلى 60)، بألوانها أو بلا لون', true);
+      if (!(b > 0) || !(s > 0)) return toast('اكتب سعر الشراء والبيع', true);
+      var it = {name: mp.name, model: mp.isNew ? '' : mp.m, colors: cls, qty: q, buy: b, sale: s, photo: x.photo || ''};
+      if (idx >= 0) D.items[idx] = it; else D.items.push(it);
+      invSave(); close(); purchaseSheet();
+    };
+  });
+}
 function addBoutiqueSheet() {
   sheet('<h2>بوتيك أو معرض جديد</h2><div class="cats" id="kd" style="margin-bottom:12px"><button class="chip on" data-k="bt">بوتيك</button><button class="chip" data-k="expo">معرض (أيام محدودة)</button></div>' +
     '<div class="f"><label>الاسم</label><input id="nm" placeholder="مثال: بوتيك الأناقة"></div><div class="sum" id="kh">البوتيك يبيع القطع ويحوّل المبلغ آخر الشهر.</div><button class="act pri" style="width:100%" id="ok">إضافة</button>', function (el, close) {
@@ -1320,7 +1450,7 @@ function cancelShipSheet(x) {
 function shipPiecesSheet(x) {
   sheet('<h2>قطع للشحنة ' + esc(x.id) + '</h2>' + modelPickHTML() + colorsInput() + '<div class="f"><label>سعر الشراء للقطعة</label><div style="display:flex;gap:8px"><input id="b" type="number" inputmode="decimal" step="0.001" style="flex:1"><select id="bc" style="width:110px"><option value="omr">ر.ع</option><option value="cny">يوان</option></select></div></div>' +
     '<div class="f" id="rw" style="display:none"><label>سعر الصرف: كم يوان لكل 1 ر.ع (حسب تحويلك للصراري)</label><input id="rt" type="number" inputmode="decimal" step="0.0001" value="' + (ls('gz_cny') || '') + '"><div class="stale" id="cv" style="margin-top:6px"></div></div>' + numField('s', 'سعر البيع المعتمد (ر.ع)') +
-    '<label style="display:flex;gap:8px;align-items:center;margin:10px 0"><input type="checkbox" id="pd" checked> دفعتُ ثمن هذه القطع من نقد المشروع (يُخصم من الصندوق الآن)</label><button class="act pri" style="width:100%" id="ok">إضافة</button><div class="stale" style="margin-top:12px">تُنشأ الأكواد تلقائياً، وبعدها صوّر كل قطعة من المخزون.</div>', function (el, close) {
+    '<label style="display:flex;gap:8px;align-items:center;margin:10px 0"><input type="checkbox" id="pd"> دفعتُ ثمن هذه القطع من نقد المشروع (يُخصم من الصندوق الآن)</label><button class="act pri" style="width:100%" id="ok">إضافة</button><div class="stale" style="margin-top:12px">تُنشأ الأكواد تلقائياً، وبعدها صوّر كل قطعة من المخزون.</div>', function (el, close) {
     bindColorsInput(el);
     var mp = bindModelPick(el, function (st, last) { if (last) { $('#bc', el).value = 'omr'; $('#b', el).value = last.b || ''; $('#s', el).value = last.sp || ''; conv(); } });
     function conv() {
@@ -1330,11 +1460,11 @@ function shipPiecesSheet(x) {
     }
     ['#bc', '#b', '#rt'].forEach(function (k) { $(k, el).oninput = conv; $(k, el).onchange = conv; });
     $('#ok', el).onclick = function () {
-      var cls = readColorsInput(el), ds = mp.name, q = cls.reduce(function (s, x) { return s + x.n; }, 0), b = Number($('#b', el).value), sp = Number($('#s', el).value);
+      var cls = readColorsInput(el), ds = mp.name, q = totalQty(el, cls), b = Number($('#b', el).value), sp = Number($('#s', el).value);
       if ($('#bc', el).value === 'cny') { var rt = Number($('#rt', el).value); if (!(rt > 0)) return toast('اكتب سعر الصرف', true); ls('gz_cny', String(rt)); b = Math.round(b / rt * 1000) / 1000; }
-      if (!ds) return toast('اختر الصنف أو اكتب اسم صنف جديد', true); if (!(q >= 1 && q <= 60)) return toast('حدّد اللون وعدد القطع (1 إلى 60)', true); if (!(b > 0) || !(sp > 0)) return toast('اكتب سعر الشراء وسعر البيع', true);
+      if (!ds) return toast('اختر الصنف أو اكتب اسم صنف جديد', true); if (!(q >= 1 && q <= 60)) return toast('حدّد عدد القطع (1 إلى 60)، بألوانها أو بلا لون', true); if (!(b > 0) || !(sp > 0)) return toast('اكتب سعر الشراء وسعر البيع', true);
       var pay = $('#pd', el).checked; close();
-      var run = function (over) { api('shipPieces', {id: x.id, qty: q, buy: b, sale: sp, desc: ds, over: over, colors: cls, model: mp.isNew ? '' : mp.m, newModel: mp.isNew}).then(function (r) {
+      var run = function (over) { apiDup('shipPieces', {id: x.id, qty: q, buy: b, sale: sp, desc: ds, over: over, colors: cls, model: mp.isNew ? '' : mp.m, newModel: mp.isNew}).then(function (r) {
         if (r && r.ok && pay) return api('shipPay', {id: x.id, amount: Math.round(q * b * 1000) / 1000}).then(function (r2) { res3(r2 && r2.ok ? {ok: true, msg: (r.msg || 'تمت الإضافة') + ' + خُصم ثمن البضاعة من الصندوق'} : r2); });
         res3(r);
       }); };
@@ -1706,26 +1836,28 @@ function countDraft() {
 /* ----- مطابقة السبت: ثلاث خطوات بالنقر ----- */
 var CASH_WHY = ['مصروف لم أسجّله', 'بيع لم أسجّله', 'مبلغ استلمته ولم أسجّله', 'لا أعرف السبب'];
 var STOCK_WHY = ['قطعة بيعت ولم تُسجَّل', 'قطعة نُقلت ولم تُسجَّل', 'قطعة مفقودة', 'لا أعرف السبب'];
-function rcNew() { return {step: 0, cashSame: null, cash: '', cashWhy: '', counts: {}, same: {}, why: '', paid: null}; }
+function rcNew(monthly) { return {monthly: !!monthly, step: 0, cashSame: null, cash: '', cashWhy: '', counts: {}, same: {}, why: '', paid: null}; }
 function stepDots(n) { return '<div class="dots">' + [1, 2, 3].map(function (i) { return '<span class="' + (i <= n ? 'on' : '') + '">' + i + '</span>'; }).join('<em></em>') + '</div>'; }
 function whyChips(list, cur, attr) { return '<div class="cats">' + list.map(function (t) { return '<button class="chip' + (cur === t ? ' on' : '') + '" ' + attr + '="' + esc(t) + '">' + esc(t) + '</button>'; }).join('') + '</div>'; }
 function viewRecon() {
   var b = $('#body'), P = S.plan;
   if (!P) { b.innerHTML = S.stamp ? needServer('مطابقة السبت') : '<div class="sk" style="height:170px"></div><div class="sk"></div>'; return; }
   if (!S.rc) S.rc = rcNew();
-  var rc = S.rc, r = P.recon, sys = P.sys, h = '';
+  var rc = S.rc, r = P.recon, sys = P.sys, h = '', PL = sys.places.filter(function (p) { return rc.monthly || p.k === MAIN; }); /* النسخة 30 */
   if (rc.step === 0) {
     var last = P.hist[0];
     h = '<div class="hero"><div class="l">مطابقة أسبوع السبت ' + dmy(r.due) + '</div><div class="v" style="font-size:26px">' + (r.done ? '✓ مسجّلة' : (r.isSat ? 'موعدها اليوم' : 'لم تُسجَّل بعد')) + '</div>' +
       '<div class="row"><div>الالتزام<b>' + (r.tot ? r.ok + ' من ' + r.tot : '—') + '</b></div><div>السبت القادم<b>' + dmy(r.isSat && !r.done ? r.due : r.next) + '</b></div><div>المدة<b>10 دقائق</b></div></div></div>' +
-      '<div class="card"><h3>ماذا نفعل؟</h3><div class="kv"><span>1 · النقد</span><b>نقارن ما معك بما في النظام</b></div><div class="kv"><span>2 · القطع</span><b>نعدّ ما في البيت وما في البوتيك</b></div><div class="kv"><span>3 · المورد</span><b>نراجع الدين</b></div>' +
+      '<div class="card"><h3>ماذا نفعل؟</h3><div class="kv"><span>1 · النقد</span><b>نقارن ما معك بما في النظام</b></div><div class="kv"><span>2 · القطع</span><b>نعدّ ما في البيت (البوتيك في جرد آخر الشهر)</b></div><div class="kv"><span>3 · المورد</span><b>نراجع الدين</b></div>' +
       '<button class="act pri" style="width:100%;margin-top:12px" id="st">' + (r.done ? 'إعادة مطابقة هذا الأسبوع' : 'ابدأ المطابقة') + '</button></div>' +
+      ((r.monthDue || r.monthDone) ? '<div class="card"' + (r.monthDue ? ' style="border:2px solid var(--wine)"' : '') + '><h3>جرد البوتيك الشهري</h3><div class="stale" style="text-align:start">' + (r.monthDue ? 'آخر الشهر: نعدّ القطع في البوتيكات والمعارض مع مطابقة الأسبوع.' : '✓ سُجّل جرد هذا الشهر.') + '</div>' + (r.monthDue ? '<button class="act pri" style="width:100%;margin-top:10px" id="stm">ابدأ الجرد الشهري</button>' : '') + '</div>' : '') +
       '<div class="card"><h3>المطابقات السابقة</h3>' + (P.hist.length ? P.hist.map(function (x) {
         var sd = 0; (x.stock || []).forEach(function (s) { sd += Math.abs(s.counted - s.sys); });
         var okk = Math.abs(x.cashDiff) < 0.0005 && !sd;
-        return '<div class="bt"><div><div class="n">' + (okk ? '✓ ' : '⚠ ') + 'سبت ' + dmy(x.week) + '</div><div class="m">سجّلتها ' + esc(x.by || '') + ' في ' + dmy(x.date) + (okk ? ' · كل شيء مطابق' : (Math.abs(x.cashDiff) >= 0.0005 ? ' · فرق نقد ' + fmt(x.cashDiff) + ' (' + esc(x.cashNote) + ')' : '') + (sd ? ' · فرق ' + sd + ' قطعة (' + esc(x.note) + ')' : '')) + ((x.models || []).length ? '<br>فروقات الجرد: ' + x.models.map(function (q) { return esc(q.m) + ' ' + esc(q.w) + ' ' + q.act + ' بدل ' + q.sys; }).join('، ') : (x.counted ? '<br>جُرد ' + x.counted + ' موديلاً بلا فروقات' : '')) + '</div></div><div class="o ' + (okk ? 'pos' : 'neg') + '">' + (okk ? 'مطابق' : 'فرق') + '</div></div>';
+        return '<div class="bt"><div><div class="n">' + (okk ? '✓ ' : '⚠ ') + 'سبت ' + dmy(x.week) + ((x.stock || []).some(function (s) { return s.k !== MAIN; }) ? ' · جرد شهري' : '') + '</div><div class="m">سجّلتها ' + esc(x.by || '') + ' في ' + dmy(x.date) + (okk ? ' · كل شيء مطابق' : (Math.abs(x.cashDiff) >= 0.0005 ? ' · فرق نقد ' + fmt(x.cashDiff) + ' (' + esc(x.cashNote) + ')' : '') + (sd ? ' · فرق ' + sd + ' قطعة (' + esc(x.note) + ')' : '')) + ((x.models || []).length ? '<br>فروقات الجرد: ' + x.models.map(function (q) { return esc(q.m) + ' ' + esc(q.w) + ' ' + q.act + ' بدل ' + q.sys; }).join('، ') : (x.counted ? '<br>جُرد ' + x.counted + ' موديلاً بلا فروقات' : '')) + '</div></div><div class="o ' + (okk ? 'pos' : 'neg') + '">' + (okk ? 'مطابق' : 'فرق') + '</div></div>';
       }).join('') : '<div class="empty" style="padding:16px 10px">لا توجد مطابقات بعد</div>') + '</div>';
     b.innerHTML = h; $('#st', b).onclick = function () { S.rc = rcNew(); S.rc.step = 1; viewRecon(); window.scrollTo(0, 0); };
+    if ($('#stm', b)) $('#stm', b).onclick = function () { S.rc = rcNew(true); S.rc.step = 1; viewRecon(); window.scrollTo(0, 0); };
     return;
   }
   if (rc.step === 1) {
@@ -1751,8 +1883,8 @@ function viewRecon() {
     return;
   }
   if (rc.step === 2) {
-    var anyDiff = sys.places.some(function (p) { return rc.same[p.k] === false && rc.counts[p.k] !== '' && Number(rc.counts[p.k]) !== p.pcs; });
-    h = stepDots(2) + sys.places.map(function (p, i) {
+    var anyDiff = PL.some(function (p) { return rc.same[p.k] === false && rc.counts[p.k] !== '' && Number(rc.counts[p.k]) !== p.pcs; });
+    h = stepDots(2) + PL.map(function (p, i) {
       return '<div class="card"><h3>2 · ' + esc(p.n) + '</h3><div class="sum" style="text-align:center;margin-bottom:8px">النظام يقول</div><div class="bigv">' + fmt0(p.pcs) + ' <small>قطعة</small></div>' +
         '<div class="acts" style="margin-top:6px"><button class="act' + (rc.same[p.k] === true ? ' pri' : '') + '" data-ps="' + i + '">نفس العدد ✓</button><button class="act' + (rc.same[p.k] === false ? ' pri' : '') + '" data-pd="' + i + '">العدد مختلف</button></div>' +
         (rc.same[p.k] === false ? '<div class="f" style="margin-top:12px"><label>كم قطعة وجدتِ؟</label><input data-pc="' + i + '" type="number" inputmode="numeric" step="1" min="0" value="' + esc(rc.counts[p.k] == null ? '' : rc.counts[p.k]) + '"></div>' : '') +
@@ -1762,20 +1894,20 @@ function viewRecon() {
       '<div class="card' + (anyDiff ? '' : ' hide') + '" id="wy"><h3>ما سبب فرق القطع؟</h3>' + whyChips(STOCK_WHY, rc.why, 'data-sw') + '</div>' +
       '<div class="acts"><button class="act" id="bk">رجوع</button><button class="act pri" id="nx">التالي ‹</button></div>';
     b.innerHTML = h;
-    function hasDiff() { return sys.places.some(function (p) { return rc.same[p.k] === false && rc.counts[p.k] !== '' && rc.counts[p.k] != null && Number(rc.counts[p.k]) !== p.pcs; }); }
-    $$('[data-ps]', b).forEach(function (e) { e.onclick = function () { var p = sys.places[Number(e.getAttribute('data-ps'))]; rc.same[p.k] = true; rc.counts[p.k] = p.pcs; viewRecon(); }; });
-    $$('[data-pd]', b).forEach(function (e) { e.onclick = function () { var i = Number(e.getAttribute('data-pd')), p = sys.places[i]; rc.same[p.k] = false; rc.counts[p.k] = ''; viewRecon(); var inp = $('[data-pc="' + i + '"]'); if (inp) inp.focus(); }; });
-    $$('[data-pc]', b).forEach(function (e) { e.oninput = function () { var p = sys.places[Number(e.getAttribute('data-pc'))]; rc.counts[p.k] = e.value; $('#wy', b).classList.toggle('hide', !hasDiff()); }; });
+    function hasDiff() { return PL.some(function (p) { return rc.same[p.k] === false && rc.counts[p.k] !== '' && rc.counts[p.k] != null && Number(rc.counts[p.k]) !== p.pcs; }); }
+    $$('[data-ps]', b).forEach(function (e) { e.onclick = function () { var p = PL[Number(e.getAttribute('data-ps'))]; rc.same[p.k] = true; rc.counts[p.k] = p.pcs; viewRecon(); }; });
+    $$('[data-pd]', b).forEach(function (e) { e.onclick = function () { var i = Number(e.getAttribute('data-pd')), p = PL[i]; rc.same[p.k] = false; rc.counts[p.k] = ''; viewRecon(); var inp = $('[data-pc="' + i + '"]'); if (inp) inp.focus(); }; });
+    $$('[data-pc]', b).forEach(function (e) { e.oninput = function () { var p = PL[Number(e.getAttribute('data-pc'))]; rc.counts[p.k] = e.value; $('#wy', b).classList.toggle('hide', !hasDiff()); }; });
     $$('[data-sw]', b).forEach(function (c) { c.onclick = function () { rc.why = c.getAttribute('data-sw'); $$('[data-sw]', b).forEach(function (x) { x.classList.toggle('on', x === c); }); }; });
     $('#oj', b).onclick = function () { if (S.inv && S.inv.models && S.inv.models.length) countSheet(); else toast('لا توجد موديلات للجرد', true); };
     $$('[data-pj]', b).forEach(function (e) { e.onclick = function () {
-      var p = sys.places[Number(e.getAttribute('data-pj'))], x = countDraft()[kindOf(p, sys)];
+      var p = PL[Number(e.getAttribute('data-pj'))], x = countDraft()[kindOf(p, sys)];
       if (!x || !x.done) return toast('لم يُعدّ شيء في الجرد بعد. افتحي الجرد بالموديل أولاً', true);
       rc.counts[p.k] = x.act; rc.same[p.k] = x.act === p.pcs; viewRecon(); toast('من الجرد: ' + x.act + ' قطعة (عُدّ ' + x.done + ' موديلاً، فروقات ' + x.diffs.length + ')');
     }; });
     $('#bk', b).onclick = function () { rc.step = 1; viewRecon(); };
     $('#nx', b).onclick = function () {
-      var miss = sys.places.some(function (p) { return rc.same[p.k] == null || rc.counts[p.k] === '' || rc.counts[p.k] == null; });
+      var miss = PL.some(function (p) { return rc.same[p.k] == null || rc.counts[p.k] === '' || rc.counts[p.k] == null; });
       if (miss) return toast('اختاري لكل مكان: نفس العدد أم مختلف', true);
       if (hasDiff() && !rc.why) return toast('اختاري سبب فرق القطع', true);
       if (!hasDiff()) rc.why = '';
@@ -1784,7 +1916,7 @@ function viewRecon() {
     return;
   }
   var s = P.sup, cd = Math.round((Number(rc.cash) - sys.cash) * 1000) / 1000, sd = 0;
-  sys.places.forEach(function (p) { sd += Math.abs(Number(rc.counts[p.k]) - p.pcs); });
+  PL.forEach(function (p) { sd += Math.abs(Number(rc.counts[p.k]) - p.pcs); });
   h = stepDots(3) + '<div class="card"><h3>3 · المورد</h3><div class="sum" style="text-align:center;margin-bottom:8px">المتبقي علينا لـ' + esc(s.name) + '</div><div class="bigv">' + fmt(s.left) + ' <small>ر.ع</small></div>' + pbar(s.left / s.cap, s.left > s.cap ? 'var(--bad)' : 'var(--wine)') + '<div class="stale">السقف ' + fmt0(s.cap) + ' ر.ع</div>' +
     '<div class="f"><label>هل دُفع له شيء هذا الأسبوع ولم يُسجَّل؟</label><div class="acts" style="margin-top:0"><button class="act' + (rc.paid === false ? ' pri' : '') + '" id="pn">لا</button><button class="act' + (rc.paid === true ? ' pri' : '') + '" id="py">نعم، أسجّله الآن</button></div></div></div>' +
     '<div class="card"><h3>الخلاصة</h3><div class="kv"><span>النقد</span><b class="' + (Math.abs(cd) < 0.0005 ? 'pos' : 'neg') + '">' + (Math.abs(cd) < 0.0005 ? 'مطابق ✓' : 'فرق ' + fmt(cd) + ' · ' + esc(rc.cashWhy)) + '</b></div><div class="kv"><span>القطع</span><b class="' + (sd ? 'neg' : 'pos') + '">' + (sd ? 'فرق ' + sd + ' قطعة · ' + esc(rc.why) : 'مطابق ✓') + '</b></div>' +
@@ -1797,7 +1929,7 @@ function viewRecon() {
   $('#sv', b).onclick = function () {
     if (rc.paid === null) return toast('أجيبي عن سؤال المورد', true);
     var cdr = countDraft(), mdl = cdr.main.diffs.map(function (x) { return {m: x.m, w: 'المخزن', sys: x.sys, act: x.act}; }).concat(cdr.bt.diffs.map(function (x) { return {m: x.m, w: 'البوتيك', sys: x.sys, act: x.act}; }));
-    api('reconSave', {cash: Number(rc.cash), cashNote: rc.cashWhy, counts: rc.counts, note: rc.why, paid: rc.paid, models: mdl, counted: cdr.main.done + cdr.bt.done}).then(function (r2) {
+    api('reconSave', {monthly: rc.monthly, cash: Number(rc.cash), cashNote: rc.cashWhy, counts: rc.counts, note: rc.why, paid: rc.paid, models: mdl, counted: cdr.main.done + cdr.bt.done}).then(function (r2) {
       if (r2 && r2.ok) { S.rc = null; toast(r2.msg || 'تم'); loadAll(true); } else toast((r2 && r2.msg) || 'لم تُحفظ المطابقة', true);
     });
   };
