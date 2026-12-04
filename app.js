@@ -392,7 +392,7 @@ function goalsCard() {
     '<div class="stale" style="margin:-2px 0 6px">مضى ' + Math.round(g.elapsed * 100) + '% من الشهر</div>' +
     goal2027Line(g) +
     (/2027/.test(g.period.label || '') ? '' : '<div class="kv"><span>' + esc(/التجربة/.test(g.period.label || '') ? 'هدف التجربة' : 'هدف الفترة') + '</span><b>' + fmt0(g.period.done) + ' من ' + fmt0(g.period.target) + ' · ' + Math.round(g.period.pct * 100) + '%</b></div>' + pbar(g.period.pct, 'var(--gold)')) +
-    '<div class="kv"><span>مبيعات الشهر</span><b>' + fmt(g.sales) + '</b></div><div class="kv"><span>صافي ربح الشهر</span><b class="' + (g.net >= 0 ? 'pos' : 'neg') + '">' + fmt(g.net) + '</b></div>' +
+    '<div class="kv"><span>مبيعات الشهر</span><b>' + fmt(g.sales) + '</b></div><div class="kv"><span>ربح الشغل للشهر</span><b class="' + (g.net >= 0 ? 'pos' : 'neg') + '">' + fmt(g.net) + '</b></div>' +
     '<div class="kv"><span>النقد / دين المورد</span><b>' + fmt(g.cash) + ' / ' + fmt(g.supplier) + '</b></div><div class="kv"><span>قطع المخزون</span><b>' + fmt0(g.stock) + '</b></div>' +
     '<div class="sum" style="margin-top:10px"><b>الخطوة التالية:</b> ' + esc(g.next) + (g.nextDate ? '<br>موعدها ' + esc(g.nextDate) : '') + '<br>مطابقة النقد القادمة (السبت): ' + esc(g.sat) + '</div>' +
     '<div class="stale" style="margin-top:8px">' + esc(g.msg) + '</div>' +
@@ -775,12 +775,18 @@ function debtSheet(x) {
     };
   });
 }
+/* النسخة 31: نوع الهدية إلزامي. «هدية للعمل» تبقى مصروف شغل، و«شخصي/عائلي» تُكتب «مسحوب شخصي - …» وتدخل في المسحوبات بتكلفتها. */
 function giftSheet(it) {
-  sheet('<h2>تسجيل هدية</h2><div class="sum">' + esc(it.c) + ' · ' + esc(it.d) + '<br>تخرج من المخزون بتكلفتها ' + fmt(it.tc) + ' ر.ع، ولا تُحسب بيعاً ولا خصماً، وتُخصم تكلفتها من ربح الشهر.</div>' +
-    '<div class="f"><label>لمن الهدية، وما السبب؟</label><input id="nt" placeholder="مثال: هدية لأم سالم - مقابل هدية قدمتها لنا"></div><button class="act pri" style="width:100%" id="ok">تأكيد الهدية</button>', function (el, close) {
+  sheet('<h2>تسجيل هدية</h2><div class="sum">' + esc(it.c) + ' · ' + esc(it.d) + '<br>تخرج من المخزون بتكلفتها ' + fmt(it.tc) + ' ر.ع، ولا تُحسب بيعاً ولا خصماً.</div>' +
+    '<div class="f"><label>نوع الهدية</label><div class="gk" id="gk"><button type="button" data-k="work">هدية للعمل</button><button type="button" data-k="personal">شخصي/عائلي (مسحوب)</button></div>' +
+    '<div class="stale" id="gkh" style="margin-top:6px">اختاري النوع أولاً.</div></div>' +
+    '<div class="f"><label>لمن، وما السبب؟</label><input id="nt" placeholder="مثال: هدية لأم سالم - مقابل هدية قدمتها لنا"></div><button class="act pri" style="width:100%" id="ok">تأكيد</button>', function (el, close) {
+    var kind = '', H = {work: 'تكلفتها تُخصم من ربح الشغل لهذا الشهر.', personal: 'لا تنقص ربح الشغل. تظهر في «المسحوبات الشخصية» بتكلفتها.'};
+    Array.prototype.forEach.call(el.querySelectorAll('#gk button'), function (b) { b.onclick = function () { kind = b.getAttribute('data-k'); Array.prototype.forEach.call(el.querySelectorAll('#gk button'), function (o) { o.classList.toggle('on', o === b); }); $('#gkh', el).textContent = H[kind]; }; });
     $('#ok', el).onclick = function () {
+      if (!kind) return toast('اختاري: هدية للعمل أو شخصي/عائلي', true);
       var nt = $('#nt', el).value.trim(); if (!nt) return toast('اكتب لمن الهدية والسبب', true);
-      close(); api('gift', {code: it.c, note: nt}).then(after);
+      close(); api('gift', {code: it.c, note: nt, kind: kind}).then(after);
     };
   });
 }
@@ -1127,7 +1133,7 @@ function settingsSheet() {
     '<button id="s4"><span class="i">◐</span><div>ألوان القطع<small>ألوان البضاعة المتبقية لكل صنف</small></div></button>' +
     (S.user === 'belal' ? '<button id="s5"><span class="i">⟲</span><div>إعادة تعيين رقم غزل<small>إذا نسيت غزل رقمها السري</small></div></button>' : '') +
     '<button id="s3"><span class="i">⌫</span><div>مسح ذاكرة الصور<small>إن ظهرت صورة قديمة بعد تغييرها</small></div></button></div>' +
-    '<div class="stale" style="margin-top:14px">المستخدم: ' + esc(S.name || '') + ' · النسخة 30</div>', function (el, close) {
+    '<div class="stale" style="margin-top:14px">المستخدم: ' + esc(S.name || '') + ' · النسخة 31</div>', function (el, close) {
     $('#s1', el).onclick = function () { close(); addBoutiqueSheet(); };
     $('#s2', el).onclick = function () { close(); pinSheet(); };
     $('#s4', el).onclick = function () { close(); colorFixSheet(); };
@@ -1750,12 +1756,23 @@ function monthCard(m) {
     '<div style="text-align:center;margin:8px 0 4px"><span class="mtag ' + (x.net >= 0 ? 'op' : 'bd') + '">' + (x.net >= 0 ? 'ربح' : 'خسارة') + (x.closed ? '' : ' حتى الآن') + '</span></div>' +
     '<div class="kv"><span>دخل: المبيعات <small style="color:var(--mute)">(' + fmt0(x.qty) + ' قطعة)</small></span><b class="pos">' + fmt(x.sales) + '</b></div>' +
     '<div class="kv"><span>خرج: تكلفة القطع المباعة</span><b>' + fmt(x.soldCost) + '</b></div>' +
-    (x.giftN ? '<div class="kv"><span>خرج: هدايا <small style="color:var(--mute)">(' + x.giftN + ' قطعة)</small></span><b>' + fmt(x.gifts) + '</b></div>' : '') +
+    (x.giftN ? '<div class="kv"><span>خرج: هدايا للعمل <small style="color:var(--mute)">(' + x.giftN + ' قطعة)</small></span><b>' + fmt(x.gifts) + '</b></div>' : '') +
     '<div class="bt jump" id="mexp"><div><div class="n" style="font-weight:500">خرج: الإيجار والمصاريف ‹</div><div class="m">' + (x.expenses.length ? x.expenses.length + ' بند · اضغطي للتفاصيل' : 'لا مصروفات مسجّلة') + '</div></div><div class="o" style="color:var(--ink)">' + fmt(x.opex) + '</div></div>' +
-    '<div class="kv"><span><b>الصافي</b></span><b class="' + (x.net >= 0 ? 'pos' : 'neg') + '">' + fmt(x.net) + '</b></div>' +
-    (x.draws ? '<div class="kv"><span>مسحوبات شخصية (خارج الربح)</span><b>' + fmt(x.draws) + '</b></div>' : '') +
+    '<div class="kv"><span><b>ربح الشغل</b> <small style="color:var(--mute)">(بعد المصروفات)</small></span><b class="' + (x.net >= 0 ? 'pos' : 'neg') + '">' + fmt(x.net) + '</b></div>' +
+    drawsBlock(x) +
     (x.first ? '<div class="sum" style="margin:8px 0 0;background:#FFF4DC;color:#7A5A00">النظام بدأ يوم ' + dmy(S.plan.start) + '. ما قبله غير مسجّل هنا، مثل إيجار هذا الشهر ومبيعات البوتيك في أوله.</div>' : '') +
     (x.edits && x.edits.length ? '<div class="sum" style="margin:8px 0 0">تعديلات بعد انتهاء الشهر: ' + x.edits.map(function (e) { return esc(e.what) + ' (' + esc(e.by) + '، ' + dmy(e.d) + ')'; }).join(' · ') + '</div>' : '') + '</div>';
+}
+/* النسخة 31: خارج الربح. المسحوبات الشخصية (نقد + بضاعة بالتكلفة) وأقساط الشقة لا تُنقص ربح الشغل، وتُطرح بعده في «ما بقي بعد المسحوبات». */
+function drawsBlock(x) {
+  if (x.left === undefined) return x.draws ? '<div class="kv"><span>مسحوبات شخصية (خارج الربح)</span><b>' + fmt(x.draws) + '</b></div>' : '';
+  var dr = (x.draws || 0) + (x.pgoods || 0);
+  return '<div class="xp"><div class="stale" style="margin:10px 0 4px">خارج الربح</div>' +
+    '<div class="kv"><span>المسحوبات الشخصية</span><b>' + fmt(dr) + '</b></div>' +
+    '<div class="kv sub"><span>نقد</span><b>' + fmt(x.draws || 0) + '</b></div>' +
+    '<div class="kv sub"><span>بضاعة بالتكلفة' + (x.pN ? ' <small style="color:var(--mute)">(' + x.pN + ' قطعة)</small>' : '') + '</span><b>' + fmt(x.pgoods || 0) + '</b></div>' +
+    '<div class="kv"><span>أقساط الشقة</span><b>' + fmt(x.inst || 0) + '</b></div>' +
+    '<div class="kv"><span><b>ما بقي بعد المسحوبات</b></span><b class="' + (x.left >= 0 ? 'pos' : 'neg') + '">' + fmt(x.left) + '</b></div></div>';
 }
 function bindMonth(b, m) {
   var D = monthData(), box = $('#mcard', b); if (!box || !D.cur) return;
@@ -1796,7 +1813,7 @@ function slowList() {
   var P = S.plan, inv = S.inv; if (!P || !inv || !inv.models) return [];
   return inv.models.map(function (x) {
     var s = modelStats(x.m), stock = s.total - s.sold - s.tr, last = '';
-    s.items.forEach(function (i) { if (i.st === 'مباع' && String(i.ch || '').indexOf('هدية') !== 0 && i.sd > last) last = i.sd; });
+    s.items.forEach(function (i) { if (i.st === 'مباع' && String(i.ch || '').indexOf('هدية') !== 0 && String(i.ch || '').indexOf('مسحوب شخصي') !== 0 && i.sd > last) last = i.sd; });
     return {m: x.m, n: x.n, stock: stock, main: s.loc[MAIN] || 0, bt: stock - (s.loc[MAIN] || 0), last: last, days: dayDiff(last || P.start, P.today), sp: s.first ? s.first.sp : 0};
   }).filter(function (x) { return x.stock > 0; }).sort(function (a, b) { return b.days - a.days || b.stock - a.stock; });
 }
@@ -1956,7 +1973,7 @@ function viewSup() {
 }
 
 /* ---------- start ---------- */
-if ('serviceWorker' in navigator) { window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js?v=30').catch(function () {}); }); }
+if ('serviceWorker' in navigator) { window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js?v=31').catch(function () {}); }); }
 render();
 if (S.token) loadAll(true);
 document.addEventListener('visibilitychange', function () { if (!document.hidden && S.token && Date.now() - S.stamp > 60000) loadAll(true); });

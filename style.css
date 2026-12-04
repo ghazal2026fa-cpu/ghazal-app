@@ -226,3 +226,8 @@ h3{margin:0 0 10px;font-size:16px;color:var(--wine);font-weight:800}
 .today .task .au{flex:0 0 auto;display:inline}
 .mtag.ex{background:#F6EBD6;color:#7A5A00}
 .clr{display:inline-block;padding:1px 8px;margin-inline-end:4px;border-radius:10px;background:#F3E4E6;color:var(--wine);font-size:12px;font-weight:700}
+
+/* النسخة 31: نوع الهدية، وخارج الربح */
+.gk{display:flex;gap:8px}.gk button{flex:1;padding:10px 6px;border:1px solid var(--line);border-radius:10px;background:var(--card);font:inherit;color:var(--ink)}
+.gk button.on{border-color:var(--wine);background:var(--wine);color:#fff}
+.kv.sub span{padding-inline-start:14px;color:var(--mute)}
